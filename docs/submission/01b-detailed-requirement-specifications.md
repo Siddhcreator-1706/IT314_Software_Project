@@ -2,7 +2,7 @@
 
 Group 30. This is Part B of [01-requirements-srs-v2.md](01-requirements-srs-v2.md). Part A lists every requirement with its status. Part B gives the **full specification of each requirement**: for each functional requirement the description, input, internal processing, expected output, application reaction, success and failure; for each non-functional requirement the explanation, importance and how it is tested.
 
-**Source.** The specifications of the 49 original FRs and 47 NFRs are taken from the mid-evaluation *Final SRS (Revised)* of 29 Sep 2026 (the original PDF stays in git history at `b12ef62^:documents/FR_NFR_API_routes.pdf`). They are unchanged except for typography. Each one now ends with its **v2 status** and, where the built system differs from the original wording, a **v2 note**. Where a note and the original text disagree, the note is correct for v1.0. The 17 FRs added after mid-evaluation are specified in the same format in section 4.
+**Source.** The specifications of the 49 original FRs and 47 NFRs are taken from the mid-evaluation *Final SRS (Revised)* of 29 Sep 2026 (the original PDF stays in git history at `b12ef62^:documents/FR_NFR_API_routes.pdf`). They are unchanged except for typography. Each one now ends with its **v2 status** and, where the built system differs from the original wording, a **v2 note**. Where a note and the original text disagree, the note is correct for v1.0. The 20 FRs added after mid-evaluation are specified in the same format in section 4.
 
 **Global change.** The original text assumes exactly three roles. v1.0 has four: a Field Responder role (`FIELD_TEAM`) was added, and staff accounts can also be invited by a Disaster Management supervisor. See Part A §2.
 
@@ -48,7 +48,7 @@ Group 30. This is Part B of [01-requirements-srs-v2.md](01-requirements-srs-v2.m
 | Success | Stored with acknowledgement |
 | Failure | Missing data; unsupported scenario (EH-25); duplicate suspicion; server failure |
 | **v2 status** | Done (sprint S1) |
-| **v2 note** | `POST /incidents` with an `Idempotency-Key` header. Reference `INC-YYYY-NNNNNN` |
+| **v2 note** | `POST /incidents` with an `Idempotency-Key` header. Reference `INC-YYYY-NNNNNN`. `/citizen/dashboard` also includes a one-tap SOS button posting device GPS (inside Gujarat) to `POST /incidents` |
 
 ### NU-FR-04: Location and Details
 
@@ -160,7 +160,7 @@ Group 30. This is Part B of [01-requirements-srs-v2.md](01-requirements-srs-v2.m
 | Success | Response recorded and the incident re-queued for review |
 | Failure | Not the owner; incident already closed; response window expired |
 | **v2 status** | Done (sprint S2) |
-| **v2 note** | `POST /me/incidents/{id}/information-response` |
+| **v2 note** | `POST /me/incidents/{id}/information-response` (status-gated to `NEEDS_INFORMATION`, `409 NOT_AWAITING_INFORMATION` otherwise; no timed response-window expiry is implemented) |
 
 ### NU-FR-12: Withdraw or Update Own Report
 
@@ -287,7 +287,7 @@ Group 30. This is Part B of [01-requirements-srs-v2.md](01-requirements-srs-v2.m
 | Success | Human final decision recorded |
 | Failure | Low confidence; missing data; model outage or unsafe output |
 | **v2 status** | Done (rules baseline) (sprint S1–S2) |
-| **v2 note** | `ai-workers /triage` behind `ai_provider` guardrails. A trained model is not deployed (section 8) |
+| **v2 note** | `ai-workers /triage` behind `ai_provider` guardrails. A trained model is not deployed ([final-report.md §8](../project/final-report.md#8-ingestion-signals-and-ai)) |
 
 ### DM-FR-06: Prioritisation
 
@@ -329,7 +329,7 @@ Group 30. This is Part B of [01-requirements-srs-v2.md](01-requirements-srs-v2.m
 | Success | Assignment committed |
 | Failure | Unavailable, conflicting or stale resource |
 | **v2 status** | Done (sprint S0–S2) |
-| **v2 note** | `resources.reserve()` takes a `SELECT … FOR UPDATE` row lock |
+| **v2 note** | `resources.reserve()` takes a `SELECT … FOR UPDATE` row lock (open defect `D-28`: reservation endpoints still check `DMUser` instead of `DISPATCH`) |
 
 ### DM-FR-09: Dispatch
 
@@ -371,7 +371,7 @@ Group 30. This is Part B of [01-requirements-srs-v2.md](01-requirements-srs-v2.m
 | Success | Visible through an approved channel |
 | Failure | Missing publishing permission; invalid content; notification failure |
 | **v2 status** | Done (sprint S2) |
-| **v2 note** | `/dm/public-updates` |
+| **v2 note** | API `/api/v1/dm/public-updates`, UI `/dm/updates` |
 
 ### DM-FR-12: Donation and Aid Oversight
 
@@ -385,7 +385,7 @@ Group 30. This is Part B of [01-requirements-srs-v2.md](01-requirements-srs-v2.m
 | Success | Reconciled view |
 | Failure | Gateway delay; inconsistency |
 | **v2 status** | Done (sprint S2) |
-| **v2 note** | `/dm/oversight/donations`, `/dm/oversight/aid` |
+| **v2 note** | API `/api/v1/dm/oversight/donations`, `/api/v1/dm/oversight/aid`, UI `/dm/aid` |
 
 ### DM-FR-13: Aid Allocation
 
@@ -469,7 +469,7 @@ Group 30. This is Part B of [01-requirements-srs-v2.md](01-requirements-srs-v2.m
 | Success | Decision recorded and enforced |
 | Failure | Backlog beyond the configured threshold; unsafe content detected; unauthorised moderation attempt |
 | **v2 status** | Done (sprint S3) |
-| **v2 note** | `/dm/moderation/queue` (MODERATOR permission) |
+| **v2 note** | API `/api/v1/dm/moderation/queue`, UI `/dm/moderation` (MODERATOR permission) |
 
 ### DM-FR-19: Needs Management (Optional)
 
@@ -483,7 +483,7 @@ Group 30. This is Part B of [01-requirements-srs-v2.md](01-requirements-srs-v2.m
 | Success | Need recorded and traceable to allocations |
 | Failure | Duplicate need; over-allocation; stale need |
 | **v2 status** | Done (sprint S2) |
-| **v2 note** | `/dm/needs` |
+| **v2 note** | API `/api/v1/dm/needs`, UI `/dm/aid` |
 
 ### DM-FR-20: Agency Directory (Optional)
 
@@ -527,7 +527,7 @@ Group 30. This is Part B of [01-requirements-srs-v2.md](01-requirements-srs-v2.m
 | Success | Committed change |
 | Failure | Insufficient privilege; invalid role; self-escalation attempt; last-admin protection triggered |
 | **v2 status** | Done (sprint S0–S3) |
-| **v2 note** | `/admin/accounts/*`, invitations, bulk actions, credential reset |
+| **v2 note** | `/admin/accounts/*`, invitations, bulk actions, credential reset. *v2 alignment:* v1.0 has four roles (including `FIELD_TEAM`), five DM permissions (including `DISPATCH`), DM `SUPERVISOR` staff invitations for `DISASTER_MGMT` and `FIELD_TEAM` (`AM-FR-15`), and `/admin/accounts` manages staff accounts only (`STAFF_ROLES`), not citizen accounts |
 
 ### AM-FR-03: Configuration Management
 
@@ -821,7 +821,7 @@ Group 30. This is Part B of [01-requirements-srs-v2.md](01-requirements-srs-v2.m
 | Success | Fresh run recorded |
 | Failure | Another run active (SKIPPED); source failure (FAILED run) |
 | **v2 status** | Done (sprint S2) |
-| **v2 note** | `/dm/ingestion/health`, `/poll` |
+| **v2 note** | `/dm/ingestion/health`, `/poll` (`DISPATCH` or `SUPERVISOR` permission required) |
 
 ### DM-FR-28: Photo analysis (advisory)
 
@@ -1009,7 +1009,7 @@ The explanation, importance and test method are from the original SRS; numeric t
 | DM-NFR-02 | Accessibility | Operational screens meet the selected accessibility baseline where applicable. | Medium | Accessibility audit. | Partial: no formal WCAG audit |
 | DM-NFR-03 | Performance | Search, dashboard and map operations remain responsive under approved operational load. | High | Load and stress tests. | Done |
 | DM-NFR-04 | Availability | Core operations degrade safely when non-critical integrations fail. | Critical | Dependency outage and failover tests. | Partial: free-tier hosting |
-| DM-NFR-05 | Role-based access | Only authorised staff can moderate, verify, prioritise, dispatch, publish, close or access restricted data. Only three roles exist. Publisher/Approver, closure, moderation and supervisor are separate permissions inside Disaster Management. No self-escalation. | Critical | RBAC matrix and penetration tests. | Done |
+| DM-NFR-05 | Role-based access | Only authorised staff can moderate, verify, prioritise, dispatch, publish, close or access restricted data. Only three roles exist. Publisher/Approver, closure, moderation and supervisor are separate permissions inside Disaster Management. No self-escalation. *(v2: four roles incl. `FIELD_TEAM`; five DM permissions incl. `DISPATCH`.)* | Critical | RBAC matrix and penetration tests. | Done |
 | DM-NFR-06 | Auditability | Critical decisions, including closures and moderation outcomes, are attributable to a human operator with time and rationale where required. | Critical | Audit completeness and integrity tests. | Done |
 | DM-NFR-07 | Interoperability | Dispatch, map and notification integrations use documented interfaces and state mappings. Agency acknowledge, reject and progress states, whether staff-recorded or reported by a trusted integration, map to internal dispatch states. | High | API contract and integration tests. | Done |
 | DM-NFR-08 | Resilience | Loss of AI, map, notification or agency services must not corrupt records or falsely advance state. | Critical | Chaos and fault-injection tests. | Done |
@@ -1031,7 +1031,7 @@ The explanation, importance and test method are from the original SRS; numeric t
 | AM-NFR-03 | Monitoring | Critical services and integrations emit actionable telemetry and alerts, including the moderation backlog and the agency/dispatch integration. | Critical | Monitoring coverage and alert simulations. | Partial |
 | AM-NFR-04 | Data integrity | Administrative changes use validation, controlled transactions and audit records. | Critical | Mutation and rollback tests. | Done |
 | AM-NFR-05 | Backup and recovery | Backups are protected, verifiable and restorable under an approved recovery plan. | Critical | Restore drills and integrity tests. | Partial (drill pending) |
-| AM-NFR-06 | Security | Admin interfaces use strong authentication, least privilege, secure sessions and protected secrets. Staff and admin accounts require MFA. Only three roles exist. The role list and the scenario list are fixed, and adding to either needs a formal change. Critical changes need a second approver (AM-FR-14, if adopted). | Critical | Security tests, secret scanning and penetration testing. | Done |
+| AM-NFR-06 | Security | Admin interfaces use strong authentication, least privilege, secure sessions and protected secrets. Staff and admin accounts require MFA. Only three roles exist. The role list and the scenario list are fixed, and adding to either needs a formal change. Critical changes need a second approver (AM-FR-14, if adopted). *(v2: four fixed roles incl. `FIELD_TEAM`; `AM-FR-14` not built.)* | Critical | Security tests, secret scanning and penetration testing. | Done |
 | AM-NFR-07 | Payment integration monitoring | Gateway health, callback authenticity, reconciliation mismatches and pending transactions are observable. | Critical | Outage, callback and reconciliation simulations. | Partial |
 | AM-NFR-08 | Notification reliability | Failed notifications retry safely and remain visible without duplicate spam, with the in-app status as the fallback source of truth. (Opt-out handling applies only if NU-FR-07 keeps it.) | High | Provider-outage and duplicate-prevention tests. | Done |
 | AM-NFR-09 | Auditability | Admin, security and configuration actions are retained and protected from unauthorised alteration, including staff-recorded agency acknowledgements. | Critical | Audit access and integrity tests. | Done |

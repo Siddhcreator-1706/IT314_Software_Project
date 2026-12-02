@@ -51,7 +51,7 @@ Verified incidents appear on a public map without any personal data.
 |---|---|---|---|---|
 | NU-FR-01 | Register and sign in. Public sign-up creates citizen accounts only. Sign-in by email and password or by Google. Password reset by emailed link. | Done | S1 (Google: S3) | `POST /auth/register`, `/auth/login`, `/auth/google`, `/auth/forgot-password`, `/auth/reset-password` |
 | NU-FR-02 | View and update permitted profile fields and change password. A citizen cannot change their own role. | Done | S2 | `GET/PATCH /me/profile`, `POST /me/password` |
-| NU-FR-03 | Report an incident in one of the three scenarios, with description, urgency and people affected. Repeating a submission with the same key never creates a duplicate. | Done | S1 | `POST /incidents` with an `Idempotency-Key` header. Reference `INC-YYYY-NNNNNN` |
+| NU-FR-03 | Report an incident in one of the three scenarios, with description, urgency and people affected. Repeating a submission with the same key never creates a duplicate. | Done | S1 | `POST /incidents` with an `Idempotency-Key` header. Reference `INC-YYYY-NNNNNN`. `/citizen/dashboard` also offers a one-tap SOS shortcut that sends device GPS (inside Gujarat) to `POST /incidents` |
 | NU-FR-04 | Give the location by GPS, map pin or manual address. The location must be inside Gujarat. | Done | S1 | `geo.is_in_gujarat`, `geo.district_for` |
 | NU-FR-05 | Attach photo evidence. | Done (photos only) | S3 | Up to 5 images of 5 MB each. Type is checked by content, and metadata is removed. Stored in `evidence_blobs` and moderated before staff use |
 | NU-FR-06 | Track own reports (status timeline, verified updates, closure reason) and own donations with receipts. | Done | S1–S2 | `/me/incidents`, `/my-reports`, `/me/donations` |
@@ -75,21 +75,21 @@ Verified incidents appear on a public map without any personal data.
 | DM-FR-02 | Dashboard of incidents, priorities, pending actions and map. | Done | S0–S1 | `GET /dm/dashboard`, `/dm` |
 | DM-FR-03 | Review evidence; verify, reject or request information, with a rationale. | Done | S0–S1 | `POST /dm/incidents/{id}/verification`, `/information-requests` |
 | DM-FR-04 | Show likely duplicates with the reason; link, merge or dismiss them (never automatically). | Done | S0, S3 | Rules plus character-trigram text score (`"method": "rules+text"`). The weights are not yet tuned |
-| DM-FR-05 | Advisory AI classification with confidence and uncertainty; accept, modify or reject it; record the decision. | Done (rules baseline) | S1–S2 | `ai-workers /triage` behind `ai_provider` guardrails. A trained model is not deployed (section 8) |
+| DM-FR-05 | Advisory AI classification with confidence and uncertainty; accept, modify or reject it; record the decision. | Done (rules baseline) | S1–S2 | `ai-workers /triage` behind `ai_provider` guardrails. A trained model is not deployed ([final-report.md §8](../project/final-report.md#8-ingestion-signals-and-ai)) |
 | DM-FR-06 | Set operational priority with a rationale. | Done | S0 | `PUT /dm/incidents/{id}/priority` |
 | DM-FR-07 | Operational map of incidents, resources, teams and shelters. | Done | S1–S3 | `/dm/live-map`, `GET /dm/map`, `/dm/map/layers` |
-| DM-FR-08 | Track and reserve teams, vehicles, supplies and support resources without double-booking. | Done | S0–S2 | `resources.reserve()` takes a `SELECT … FOR UPDATE` row lock |
+| DM-FR-08 | Track and reserve teams, vehicles, supplies and support resources without double-booking. | Done | S0–S2 | `resources.reserve()` takes a `SELECT … FOR UPDATE` row lock (open defect `D-28`: reservation endpoints still check `DMUser` instead of `DISPATCH`) |
 | DM-FR-09 | Create and track dispatches for verified incidents. Escalate a dispatch not acknowledged within the timeout. | Done | S0–S2 | `DISPATCH_TRANSITIONS`; `escalate_overdue()` runs every 60 s |
 | DM-FR-10 | Send coordination messages to external agencies and record their responses. | Partial | S0 | Messages and their status events are recorded by staff. Nothing is actually sent to the agency |
-| DM-FR-11 | Publish verified public updates (PUBLISHER permission). | Done | S2 | `/dm/public-updates` |
-| DM-FR-12 | Oversee confirmed donations and verified aid. | Done | S2 | `/dm/oversight/donations`, `/dm/oversight/aid` |
+| DM-FR-11 | Publish verified public updates (PUBLISHER permission). | Done | S2 | API `/api/v1/dm/public-updates`, UI `/dm/updates` |
+| DM-FR-12 | Oversee confirmed donations and verified aid. | Done | S2 | API `/api/v1/dm/oversight/donations`, `/api/v1/dm/oversight/aid`, UI `/dm/aid` |
 | DM-FR-13 | Allocate verified aid to a need and track its delivery. | Partial | S0–S2 | The DM workflow is built. It has no citizen intake (NU-FR-10) |
 | DM-FR-14 | Analytics by time, scenario and district, with metric definitions. | Done | S2–S3 | `/dm/analytics`, including AI-versus-human agreement and CSV export |
 | DM-FR-15 | Close an incident with a reason and an optional public summary. Open dispatches block closure unless overridden with a rationale. Reopen. | Done | S0 | CLOSURE permission |
 | DM-FR-16 | Manage donation campaigns for the three scenarios. | Done | S1–S2 | `/dm/campaigns` |
 | DM-FR-17 | Author, approve and publish versioned safety content. | Done | S2–S3 | Draft → Approved → Published → Superseded |
-| DM-FR-18 | Moderate uploaded evidence: approve, quarantine or remove. | Done | S3 | `/dm/moderation/queue` (MODERATOR permission) |
-| DM-FR-19 (Opt) | Manage operational needs. | Done | S2 | `/dm/needs` |
+| DM-FR-18 | Moderate uploaded evidence: approve, quarantine or remove. | Done | S3 | API `/api/v1/dm/moderation/queue`, UI `/dm/moderation` (MODERATOR permission) |
+| DM-FR-19 (Opt) | Manage operational needs. | Done | S2 | API `/api/v1/dm/needs`, UI `/dm/aid` |
 | DM-FR-20 (Opt) | Agency directory. | Done | S3 | `/dm/agencies` |
 | **DM-FR-21** (New) | Review a queue of signals ingested from external sources and promote each one to an incident or dismiss it. Show related signals. | Done | S2–S3 | `/dm/signals`, `/signals/{id}/promote` (PUBLISHER or SUPERVISOR), `/signals/related` |
 | **DM-FR-22** (New) | See ranked team recommendations (distance, capability match, reasons) for an incident. Recommendations never create a dispatch. | Done | S1–S2 | `GET /dm/incidents/{id}/team-recommendations` |
@@ -97,7 +97,7 @@ Verified incidents appear on a public map without any personal data.
 | **DM-FR-24** (New) | Maintain shelters, relief camps and medical posts with capacity and status. | Done | S3 | `/dm/shelters`; open ones appear on the public map |
 | **DM-FR-25** (New) | Add internal staff notes to an incident. | Done | S3 | `/dm/incidents/{id}/notes` |
 | **DM-FR-26** (New) | Export incidents and dispatches as CSV. | Done | S3 | `/dm/incidents/export`, `/dm/dispatches/export` (rate-limited) |
-| **DM-FR-27** (New) | Run an ingestion poll on demand and see ingestion health. | Done | S2 | `/dm/ingestion/health`, `/poll` |
+| **DM-FR-27** (New) | Run an ingestion poll on demand and see ingestion health. | Done | S2 | `/dm/ingestion/health`, `/poll` (`DISPATCH` or `SUPERVISOR` permission required) |
 | **DM-FR-28** (New) | Optional photo analysis by the image classifier (advisory). | Partial | S3 | The endpoint exists. It answers `503 AI_PHOTO_UNAVAILABLE` until the service is configured |
 | **DM-FR-29** (New) | Classify every report with the multi-modal fusion-v2 pipeline: the text classifier, the image classifier on each photo and the citizen's chosen scenario are fused (weights 0.45 image, 0.35 text, 0.20 citizen) into a label, a confidence level and human-review reasons. Re-run when a photo is added or the citizen replies. Advisory only. | Done | Buffer 3 | `app/services/classification/`, migration 20 `incident_classifications`, `CLASSIFIER_MODE` (`off` by default, `shadow`, `live`), stale-job sweep `POST /api/v1/internal/classification/sweep` and CLI `classify-pending`; read-only Report classification card on the DM incident page (`GET /dm/incidents/{id}/classification`) |
 | **DM-FR-30** (New) | Tag each ingested social signal (GNEWS, BLUESKY) with advisory help needs (water, food, shelter, medical help, search and rescue) in English, Hindi, Gujarati and Romanised Hindi and Gujarati, with the evidence words. Advisory only. | Partial | Buffer 3 | AI service `POST /analyze-needs`; ingestion stores the tags in `ai_details.needs`, mapped to aid types and team capabilities, when `AI_NEEDS_URL` is set. Not yet shown in the signal queue |
@@ -152,7 +152,7 @@ v1 left numeric targets "to be approved". v2 states what was built and the measu
 |---|---|---|---|
 | NU-NFR-01 / DM-NFR-01 | Usability | One form per task. Scenario cards with descriptions. Plain-language status labels on the timeline. The DM console foregrounds pending work ("Your focus"). | Done |
 | NU-NFR-02 / DM-NFR-02 | Accessibility | Labels, focus order, keyboard-only flows on citizen and field screens, readable contrast. | Partial: no formal WCAG audit |
-| NU-NFR-03 / DM-NFR-03 | Performance | Public map p95 **633 ms** (p50 475 ms, 200 requests at concurrency 5, India to Render Ohio, [load-test.md](../quality/load-test.md)). Hot paths make 1–3 database round trips. | Done |
+| NU-NFR-03 / DM-NFR-03 | Performance | Public map p95 **633 ms** on staging (p50 475 ms, 200 requests at concurrency 5, India to Render Ohio). Local k6 benchmarks: 50-VU load public p95 **16.9 ms** (0% errors); 300-VU spike **20.1 ms** on host 1, **821 ms** on host 2 vs `< 800 ms` SLO ([load-test.md](../quality/load-test.md), [non-functional-testing.md](../quality/non-functional-testing.md)). Hot paths make 1–3 database round trips. | Done |
 | NU-NFR-04 / DM-NFR-04 | Availability | The deployment is health-checked. The AI, map and payment services degrade to labelled "unavailable" states. Render's free tier sleeps, and a cron job wakes it every 15 minutes. | Partial: free-tier hosting |
 | NU-NFR-05 | Privacy | The public API returns no reporter data and rounds coordinates to 4 decimal places. Only staff can see evidence. PII is removed before AI calls. | Done |
 | NU-NFR-06 / AM-NFR-10 | Compatibility | Responsive layout for desktop and mobile browsers; the Playwright e2e specs run in Chromium. The cross-browser matrix is left for the testing documents. | Partial |
@@ -180,7 +180,7 @@ v1 left numeric targets "to be approved". v2 states what was built and the measu
 | AM-NFR-02 | Scalability | Stateless API, connection pool, PostGIS indexes. The rate limiter is per instance. | Partial |
 | AM-NFR-03 | Monitoring | Health endpoints and ingestion health. | Partial |
 | AM-NFR-05 | Backup and recovery | `pg_dump` script, restore only into a `_restore` or `_test` database, Neon branch before each release. | Partial (drill pending) |
-| AM-NFR-06 | Security | Argon2id, TOTP, encrypted MFA secrets, httpOnly cookie, CSRF check on the BFF, gitleaks, bandit, pip-audit, CodeQL, Trivy. | Done |
+| AM-NFR-06 | Security | Argon2id, TOTP, encrypted MFA secrets, httpOnly cookie, CSRF check on the BFF, gitleaks, bandit, Semgrep, pip-audit, npm audit, CodeQL, Trivy. | Done |
 | AM-NFR-07 | Payment monitoring | Webhook outcome log and audit trail. | Partial |
 | AM-NFR-08 | Notification reliability | The in-app notification is the source of truth; an email failure never fails the action. | Done |
 | AM-NFR-11 | Compliance | Simulated data and sandbox payments are labelled. | Done |

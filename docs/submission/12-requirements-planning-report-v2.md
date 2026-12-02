@@ -11,7 +11,7 @@ The four mid-evaluation files are not committed again. Each has been replaced by
 | `FR_NFR_API_routes.pdf`: Final SRS (Revised), 29 Sep 2026 | Exactly three roles; no Gujarat limit; numeric targets left "to be approved by [named approver]"; open questions (CR-22 to CR-50) unresolved; 17 built features missing; route list out of date | [01-requirements-srs-v2.md](01-requirements-srs-v2.md) (status of every requirement), [01b-detailed-requirement-specifications.md](01b-detailed-requirement-specifications.md) (full FR and NFR specifications with v2 notes), [api_contracts.md](../architecture/api_contracts.md) (routes) |
 | `DRCH_User_Stories_SRS_Final_v5.xlsx`: 119 stories, 16 epics, conflict register | Planned for five sprints; no delivery status; no stories for field teams or ingestion | [03-user-stories-backlog.md](03-user-stories-backlog.md) (v6, 141 stories, 18 epics, status and delivered sprint); the conflict register is section 7 of this report |
 | `Report_1.pdf`: Requirements and Agile Planning Report | Ten-week plan; stakeholder and domain rules from before the scope change; open decisions | This report, with [04-sprint-details.md](04-sprint-details.md) |
-| `DRCH_ER_Diagram.pdf` | Schema at migration 02 (21 tables) | [er-diagram.md](../architecture/er-diagram.md), generated from migrations 01–21 (36 tables) |
+| `DRCH_ER_Diagram.pdf` | Schema at migration 02 (21 tables) | [er-diagram.md](../architecture/er-diagram.md), generated from migrations 01–22 (36 tables) |
 
 ## 1. Project overview: initial decisions against the final system
 
@@ -82,14 +82,14 @@ The four mid-evaluation files are not committed again. Each has been replaced by
 | Decision (Report 1, §8.1) | CR | Outcome |
 |---|---|---|
 | Name the approver and approve numeric targets | CR-25 | No approver was named. Targets were replaced by **measured results**: public map p95 633 ms over 200 requests at concurrency 5 ([load-test.md](../quality/load-test.md)); dispatch acknowledgement timeout 15 minutes; login lockout after 5 failures for 15 minutes; donation expiry after 30 minutes |
-| Keep or skip needs management (DM-FR-19) | CR-26 | **Kept and built** (`/dm/needs`) |
+| Keep or skip needs management (DM-FR-19) | CR-26 | **Kept and built** (`/dm/needs` API; `/dm/aid` UI) |
 | Keep or skip the optional data-request set | CR-27 | **Partly kept:** self-service account deletion. Export and admin oversight are not built |
 | Keep or skip the browser draft | CR-28 | **Skipped.** Safe retry is covered by the idempotency key |
 | Does a fifth "dispatch" permission exist? | CR-46, CR-66 | **Yes.** `DISPATCH` is in the `dm_permission` type and guards dispatch creation, recording and team-request decisions |
 | Meaning of "role settings" in AM-NFR-14 | CR-23 | Only an account's role and permission assignment can change, and each change is audited. The role list is fixed. Configuration versioning was not built |
 | Error-code mapping in s.15.7 | CR-47 | **Resolved:** `{error:{code,message,details}}` with stable codes ([api_contracts.md](../architecture/api_contracts.md)) |
 | Meaning of Escalated; Completed and Failed missing from DM-FR-09 | CR-22, CR-24 | `COMPLETED` and `FAILED` are dispatch states. **Escalated is an audited event** (`DISPATCH_ESCALATED`) on a dispatch still REQUESTED, not a separate state |
-| Scenarios 13.12 / 13.13 labelled Optional; idempotency cites optional NU-FR-13 | CR-48, CR-49 | Both treated as core. Evidence moderation and content approval are built, and idempotency is mandatory on reports, dispatches and donations |
+| Scenarios 13.12 / 13.13 labelled Optional; idempotency cites optional NU-FR-13 | CR-48, CR-49 | Both treated as core. Evidence moderation and content approval are built, and idempotency is mandatory (`422`) on reports and donations (and supported optionally via `Idempotency-Key` on dispatches) |
 | Keep or skip five further Optional items | CR-50 | NU-FR-15 skipped. DM-FR-20 kept (agency directory). AM-FR-14 skipped. DM-NFR-16 partly (demo fallbacks). AM-NFR-15 partly (traceability up to stories and sprints; tests to follow) |
 | Backup retention against data deletion | CR-68 | **Still open.** Account deletion removes live rows, but Neon branches and `pg_dump` files keep them until they are deleted. A retention period still has to be set |
 

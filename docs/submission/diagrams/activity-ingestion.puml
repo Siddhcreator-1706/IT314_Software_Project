@@ -4,7 +4,7 @@ title Activity diagram — External alert and signal ingestion run
 
 |Scheduler|
 start
-:Trigger run (GitHub ingest-cron every 15 min in staging and production,\nbackend poller in development, or dispatcher "Poll now");
+:Trigger run (GitHub ingest-cron every 15 min on staging,\nbackend poller in development, or dispatcher "Poll now");
 |System|
 if () then ([advisory lock acquired])
 else ([another run active])

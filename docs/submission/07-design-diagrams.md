@@ -40,7 +40,7 @@ The diagrams first drawn for this submission were reviewed against the conventio
 | Use case | Actor associations had arrowheads | Plain associations |
 | Use case | Sign-in modelled as `«include»` of reporting and donating, although guests can donate | Shown as a precondition in a note |
 | Use case | Three staff actors each linked to "Sign in"; Citizen and Public visitor were unrelated | Generalization: *Staff member* ← Dispatcher, Field Responder, Administrator; *Public visitor* ← Citizen |
-| Use case | `«extend»` without extension points | "Review incident" declares the *AI advice* and *duplicate check* extension points |
+| Use case | `«extend»` without extension points | "Review incident" declares the *AI advice*, *duplicate check* and *report classification* extension points |
 | Class | Several attributes on one line; table names used as stereotypes (`«table x»`) and `«module»`, which are not UML | One attribute per line with types and multiplicities; ECB and `«utility»` stereotypes |
 | Class | Abstract `TriageProvider` had no abstract operation | `{abstract} triage(payload)` |
 | Class | Dependencies unlabelled; visibility shown as icons | Labelled `«use»` / `«create»`; text visibility |

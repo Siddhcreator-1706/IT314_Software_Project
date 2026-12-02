@@ -20,29 +20,34 @@ Group 30, as of 30 Nov 2026 (v1.0 release candidate). This document lists every 
 
 | Requirement | Done | Left to do |
 |---|---|---|
-| NU-FR-07 Notifications | In-app notifications (source of truth) and an optional email copy | SMS or push; delivery tracking and retry for emails (US-A24, US-X07) |
-| NU-FR-12 Withdraw or update own report | Withdrawal *request* decided by staff; location correction and photos through the information response | Free editing of the description before verification |
+| NU-FR-07 Notifications | In-app notifications (source of truth) and an optional email copy (`US-N10`) | SMS or push; delivery tracking and retry for emails (`US-N10`, `US-A24`, `US-X07`) |
+| NU-FR-12 Withdraw or update own report | Withdrawal *request* decided by staff (`US-N17`); location correction and photos through the information response | Free editing of the description before verification (`US-N17`) |
 | NU-FR-13 (Opt) Browser draft and safe retry | Safe retry with an idempotency key (US-N35) | Save an unsent report in browser storage (US-N18); legacy localStorage prototype was removed on purpose |
 | NU-FR-14 (Opt) Data export / deletion | Account deletion | Personal-data export (US-N20, US-N36) |
 | DM-FR-10 Inter-agency communication | Agency messages and their status events are recorded by staff; agency directory | Actual delivery to agencies (email or webhook) and their replies (US-D14, US-X01) |
-| DM-FR-13 Aid allocation | DM needs, verification, allocation and delivery events | Citizen intake (see NU-FR-10) |
+| DM-FR-13 Aid allocation | DM needs, verification, allocation and delivery events (`US-D17`) | Citizen intake (`US-D17`, see `NU-FR-10`) |
 | DM-FR-30 Help-need tags on social signals | `/analyze-needs` in five languages; tags stored on GNEWS and BLUESKY signals with aid types and team capabilities | Show the tags in the signal queue (US-D51); a blind, native-speaker-labelled test set for Hindi and Gujarati |
 | DM-FR-28 Photo analysis | Endpoint, audit and UI; classifier trained (accuracy 0.839, macro-F1 0.815), merged with PR #186 and hosted on Render | Before turning it on: host the service under a project-owned account, require a bearer token, confirm uploads are not stored or logged, record the dataset licence; then set `AI_IMAGE_SERVICE_URL` (defect D-07) |
 | AM-FR-03 Configuration management | Environment variables, documented in `env-variables.md` | Admin screen, validation and versioned rollback (US-A05, US-A30) |
-| AM-FR-04 Monitoring | `/admin/system`, `/api/v1/health`, ingestion health panel | Queue, storage and integration dashboards; alerts |
-| AM-FR-06 Data management | CSV exports, account deletion | Data correction tools, retention schedules (US-A32) |
-| AM-FR-07 Security management | Secrets kept outside the repository, CI security scans, sign out everywhere, lockout | Screen for recording security incidents |
-| AM-FR-08 Backup and recovery | `scripts/db_backup.py` with guarded restore; Neon branches | Rollback drill part B on staging; production backup before the release tag |
-| AM-FR-10 Payment monitoring | Webhook event log, audit trail, DM donation oversight | Admin reconciliation screen; live gateway (only sandbox and test mode are used) |
-| AM-FR-11 Abuse and rate-limit controls | Per-endpoint, per-IP limits; lockout; generic errors | Configurable limits; block and allow lists; a shared limiter across instances (today it lives in each process's memory) |
-| NU-NFR-02 / DM-NFR-02 Accessibility | Keyboard flows, labels, focus, contrast on the main paths | Formal WCAG audit (US-N23, US-D27) |
-| NU-NFR-06 / AM-NFR-10 Compatibility | Responsive layout; Chromium e2e | Cross-browser matrix (US-N27) |
-| DM-NFR-14 Moderation backlog | Moderation queue | Backlog threshold and alert (US-D39, US-D25) |
-| AM-NFR-02 Scalability | Stateless API, pooled connections, indexes | Shared rate limiter; tested horizontal scaling (US-A18, US-A29) |
-| AM-NFR-03 / AM-NFR-16 Monitoring & retention | Health endpoints, ingestion health, account deletion | Automated operator alerting telemetry (`US-A19`) and formal retention/archival schedules (`US-A32`) |
-| AM-NFR-15 Traceability | SRS v2 → story workbook → testing reports in `docs/quality/` | Per-story test-case matrix (US-A31) |
+| AM-FR-04 Monitoring | `/admin/system`, `/api/v1/health`, ingestion health panel (`US-A06`) | Queue, storage and integration dashboards; alerts (`US-A06`, `US-A19`) |
+| AM-FR-06 Data management | CSV exports, account deletion (`US-A08`) | Data correction tools, retention schedules (`US-A08`, `US-A32`) |
+| AM-FR-07 Security management | Secrets kept outside the repository, CI security scans, sign out everywhere, lockout (`US-A09`, `US-A27`) | Screen for recording security incidents; formal compliance review (`US-A09`, `US-A27`) |
+| AM-FR-08 Backup and recovery | `scripts/db_backup.py` with guarded restore; Neon branches (`US-A10`, `US-A21`) | Rollback drill part B on staging; production backup before the release tag (`US-A10`, `US-A21`) |
+| AM-FR-10 Payment monitoring | Webhook event log, audit trail, DM donation oversight (`US-A12`, `US-A23`) | Admin reconciliation screen; live gateway (only sandbox and test mode are used) (`US-A12`, `US-A23`) |
+| AM-FR-11 Abuse and rate-limit controls | Per-endpoint, per-IP limits; lockout; generic errors (`US-A13`, `US-N33`) | Configurable limits; block and allow lists; a shared limiter across instances (in-process today); direct-caller `X-Forwarded-For` hardening (`D-19`) and bot-load testing (`US-A13`, `US-N33`, `US-A29`) |
+| NU-NFR-02 / DM-NFR-02 Accessibility | Keyboard flows, labels, focus, contrast on the main paths | Formal WCAG audit (`US-N23`, `US-D27`) |
+| NU-NFR-04 / DM-NFR-04 Availability | Health endpoints and labelled unavailable states for AI, map and payment dependencies | Free-tier Render hosting sleeps on inactivity and relies on cron/traffic wake-up |
+| NU-NFR-06 / AM-NFR-10 Compatibility | Responsive layout; Chromium e2e | Cross-browser matrix (`US-N27`) |
+| NU-NFR-12 / AM-NFR-13 Abuse resistance | Rate limits on auth, reporting, uploads and donations; lockout; generic errors (`US-N33`, `US-A13`) | Shared multi-instance rate limiter; direct-caller `X-Forwarded-For` fix (`D-19`); bot-traffic load testing (`US-N33`, `US-A13`, `US-A29`) |
+| NU-NFR-15 / AM-NFR-16 Data retention & user rights | Self-service account deletion (`US-N20`, `US-N36`) | Personal-data export (`NU-FR-14`) and formal retention/archival schedules (`US-A08`, `US-A32`, `CR-68`) |
+| DM-NFR-14 Moderation backlog | Moderation queue | Backlog threshold and alert (`US-D39`, `US-D25`) |
+| AM-NFR-02 Scalability | Stateless API, pooled connections, indexes | Shared rate limiter; tested horizontal scaling (`US-A18`, `US-A29`) |
+| AM-NFR-03 Monitoring | Health endpoints, ingestion health (`US-A06`) | Automated operator alerting telemetry (`US-A06`, `US-A19`) |
+| AM-NFR-05 Backup and recovery | `scripts/db_backup.py`, guarded restore, Neon branches (`US-A10`, `US-A21`) | Production restore drill and pre-release backup (`US-A10`, `US-A21`, `D-11`) |
+| AM-NFR-07 Payment integration monitoring | Webhook event log, audit trail, DM oversight (`US-A12`, `US-A23`) | Admin reconciliation dashboard and outage/mismatch alerts (`US-A12`, `US-A23`) |
+| AM-NFR-15 Traceability | SRS v2 → story workbook → testing reports in `docs/quality/` | Per-story test-case matrix (`US-A31`) |
 
-*(Note: `DM-FR-04` Duplicate scoring and `DM-FR-05` Advisory AI triage are counted as **Done** in [01-requirements-srs-v2.md](01-requirements-srs-v2.md) because the `rules+text` scorer and guarded rules baseline are deployed; future enhancements remaining are ≥ 100 labelled duplicate pairs for weight tuning (`S2-07`, `D-09`) and training/scoring a three-scenario text model reaching macro-F1 ≥ 0.75 (`S1-10`, `S2-05`, `S3-05`, `S3-07`, `D-08`). Also `AM-NFR-11` Compliance is marked **Done** in SRS v2 via explicit simulated/sandbox labels, with a formal compliance review tracked as a post-v1 item.)*
+*(Note: `DM-FR-04` Duplicate scoring, `DM-FR-05` Advisory AI triage, and `DM-FR-08` Resource coordination are counted as **Done** in [01-requirements-srs-v2.md](01-requirements-srs-v2.md) because the `rules+text` scorer, guarded rules baseline, and `SELECT ... FOR UPDATE` resource locking are deployed; remaining open items are ≥ 100 labelled duplicate pairs for weight tuning (`S2-07`, `D-09`), training/scoring a three-scenario text model reaching macro-F1 ≥ 0.75 (`S1-10`, `S2-05`, `S3-05`, `S3-07`, `D-08`), and requiring the `DISPATCH` permission on `routers/dm/resources.py` reservation endpoints (`D-28`). Also `AM-NFR-11` Compliance is marked **Done** in SRS v2 via explicit simulated/sandbox labels, with a formal compliance review (`US-A27`) tracked as a post-v1 item.)*
 
 ## 3. Release and process items open on 30 Nov 2026
 
