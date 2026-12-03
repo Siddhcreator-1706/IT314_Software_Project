@@ -4,11 +4,19 @@ import { useActionState, useState, type ReactNode } from "react";
 
 import { ErrorBox, Spinner, authButton, authInput, authLabel } from "@/components/auth/AuthShell";
 import { useAuthLanguage } from "@/components/auth/AuthLanguage";
+import { resendVerificationEmail } from "@/services/authApi";
 
 import { authenticate, type LoginState } from "./actions";
 
 /** Turn a terse server message into something a stressed person can act on. */
-function friendly(message: string, copy: ReturnType<typeof useAuthLanguage>["copy"]): { message: string; hint?: string } {
+function friendly(
+  message: string,
+  errorCode: string | undefined,
+  copy: ReturnType<typeof useAuthLanguage>["copy"],
+): { message: string; hint?: string } {
+  if (errorCode === "EMAIL_NOT_VERIFIED") {
+    return { message: copy.emailNotVerified, hint: copy.emailNotVerifiedHint };
+  }
   const m = message.toLowerCase();
   if (m.includes("unreachable") || m.includes("network") || m.includes("fetch")) {
     return { message: copy.networkError, hint: copy.networkHint };
@@ -32,8 +40,20 @@ function friendly(message: string, copy: ReturnType<typeof useAuthLanguage>["cop
 export function StaffSignIn({ next, firstStepExtras }: { next?: string; firstStepExtras?: ReactNode }) {
   const [state, action, pending] = useActionState<LoginState, FormData>(authenticate, { step: "password" });
   const [showPassword, setShowPassword] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendNotice, setResendNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const { copy } = useAuthLanguage();
-  const err = state.error ? friendly(state.error, copy) : null;
+  const err = state.error ? friendly(state.error, state.errorCode, copy) : null;
+  const unverified = state.errorCode === "EMAIL_NOT_VERIFIED";
+
+  async function handleResendVerification() {
+    if (!state.email || resending) return;
+    setResending(true);
+    setResendNotice(null);
+    const res = await resendVerificationEmail(state.email);
+    setResending(false);
+    setResendNotice({ ok: res.success, text: res.success ? copy.verificationResent : res.message });
+  }
 
   if (state.step === "mfa") {
     return (
@@ -63,6 +83,23 @@ export function StaffSignIn({ next, firstStepExtras }: { next?: string; firstSte
           <p className="mt-2 text-sm text-slate-600">{copy.codeHelp}</p>
         </div>
         {err && <ErrorBox message={err.message} hint={err.hint} />}
+        {unverified && state.email && (
+          <div className="space-y-2 rounded-xl border-2 border-amber-300 bg-amber-50 p-4">
+            <button
+              type="button"
+              onClick={handleResendVerification}
+              disabled={resending}
+              className="flex min-h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-amber-700 px-4 text-base font-bold text-white hover:bg-amber-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-300 disabled:opacity-70"
+            >
+              {resending ? copy.resendingVerification : copy.resendVerification}
+            </button>
+            {resendNotice && (
+              <p role="status" className={`text-sm font-semibold ${resendNotice.ok ? "text-emerald-900" : "text-red-900"}`}>
+                {resendNotice.text}
+              </p>
+            )}
+          </div>
+        )}
         <button type="submit" className={authButton} disabled={pending}>
           {pending ? (
             <>
@@ -125,6 +162,23 @@ export function StaffSignIn({ next, firstStepExtras }: { next?: string; firstSte
           />
         </div>
         {err && <ErrorBox message={err.message} hint={err.hint} />}
+        {unverified && state.email && (
+          <div className="space-y-2 rounded-xl border-2 border-amber-300 bg-amber-50 p-4">
+            <button
+              type="button"
+              onClick={handleResendVerification}
+              disabled={resending}
+              className="flex min-h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-amber-700 px-4 text-base font-bold text-white hover:bg-amber-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-300 disabled:opacity-70"
+            >
+              {resending ? copy.resendingVerification : copy.resendVerification}
+            </button>
+            {resendNotice && (
+              <p role="status" className={`text-sm font-semibold ${resendNotice.ok ? "text-emerald-900" : "text-red-900"}`}>
+                {resendNotice.text}
+              </p>
+            )}
+          </div>
+        )}
         <button type="submit" className={authButton} disabled={pending}>
           {pending ? (
             <>

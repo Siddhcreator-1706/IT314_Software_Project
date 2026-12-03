@@ -7,8 +7,9 @@ import { useAuthLanguage } from "@/components/auth/AuthLanguage";
 import { AuthShell, ErrorBox, Spinner, authButton, authInput, authLabel } from "@/components/auth/AuthShell";
 import { LanguageSelector } from "@/components/auth/LanguageSelector";
 import { GoogleSignInButton } from "@/components/GoogleSignInButton";
+import { resendVerificationEmail } from "@/services/authApi";
 
-import { register } from "../login/actions";
+import { register, type RegisterState } from "../login/actions";
 
 /** Password checks, in the same order as copy.passwordRules. */
 const RULES: ((p: string) => boolean)[] = [
@@ -27,10 +28,62 @@ export default function SignupPage() {
 
 function SignupCard() {
   const { copy } = useAuthLanguage();
-  const [state, formAction, isPending] = useActionState(register, {});
+  const [state, formAction, isPending] = useActionState<RegisterState, FormData>(register, {});
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendNotice, setResendNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const allOk = RULES.every((ok) => ok(password));
+
+  async function handleResend() {
+    if (!state.email || resending) return;
+    setResending(true);
+    setResendNotice(null);
+    const res = await resendVerificationEmail(state.email);
+    setResending(false);
+    setResendNotice({ ok: res.success, text: res.success ? copy.verificationResent : res.message });
+  }
+
+  if (state?.pendingVerification) {
+    return (
+      <div className="space-y-6 rounded-2xl bg-white p-6 shadow-lg sm:p-8">
+        <LanguageSelector />
+        <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-5 text-emerald-950">
+          <h1 className="text-2xl font-extrabold tracking-tight">{copy.verifyEmailPendingTitle}</h1>
+          <p className="mt-3 text-base leading-relaxed">{copy.verifyEmailPendingBody(state.email ?? "")}</p>
+          <p className="mt-2 text-sm text-emerald-900">{copy.verifyEmailCheckSpam}</p>
+        </div>
+
+        {resendNotice && (
+          <div
+            role="status"
+            className={`rounded-xl border-2 p-4 text-sm font-semibold ${
+              resendNotice.ok
+                ? "border-sky-300 bg-sky-50 text-sky-950"
+                : "border-red-300 bg-red-50 text-red-900"
+            }`}
+          >
+            {resendNotice.text}
+          </div>
+        )}
+
+        {state.email && (
+          <button
+            type="button"
+            onClick={handleResend}
+            disabled={resending}
+            className="flex min-h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-sky-700 bg-white px-4 text-base font-bold text-sky-800 hover:bg-sky-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-300 disabled:opacity-70"
+          >
+            {resending ? copy.resendingVerification : copy.resendVerification}
+          </button>
+        )}
+
+        <Link href="/login" className={authButton}>
+          {copy.goToSignIn}
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 rounded-2xl bg-white p-6 shadow-lg sm:p-8">

@@ -6,11 +6,11 @@ Handles:
 3. In-memory outbox & simulation logger when SMTP is not configured (demo/dev/testing).
 """
 
+import html as html_lib
 import logging
 import smtplib
 from email.message import EmailMessage
 from typing import Any
-from urllib.parse import quote
 
 from app.config import get_settings
 
@@ -155,20 +155,39 @@ def send_credentials_reset_email(to_email: str, recipient_name: str, role_name: 
     return _send_raw_email(to_email, subject, text, html)
 
 
-def send_verification_email(to_email: str, recipient_name: str) -> bool:
-    """Citizen email-verification STUB (S1-03): the link only goes to the in-memory outbox and is never emailed.
-
-    No token is stored and verification is not enforced; accounts are ACTIVE on registration.
-    With SMTP configured nothing is sent until a /verify-email page and token check exist.
-    """
+def send_verification_email(to_email: str, recipient_name: str, token: str) -> bool:
+    """Dispatches a citizen email verification link containing a single-use token."""
     settings = get_settings()
-    if settings.smtp_host:
-        # There is no /verify-email page yet, so a real email would send every new citizen to a dead link.
-        logger.info("Email verification is not implemented yet; no verification email sent")
-        return False
-    link = f"{settings.frontend_url}/verify-email?email={quote(to_email)}"
-    text = f"Hello {recipient_name},\n\nWelcome to ResQ. Confirm your email address: {link}\n"
-    return _send_raw_email(to_email, "Confirm your ResQ account email", text)
+    verify_link = f"{settings.frontend_url}/verify-email?token={token}"
+    hours = settings.email_verification_token_hours
+
+    subject = "Verify your email — ResQ Gujarat Disaster Response Portal"
+    text = (
+        f"Hello {recipient_name},\n\n"
+        f"Thank you for registering with the ResQ Disaster Response Coordination Hub (DRCH) "
+        f"for the State of Gujarat.\n\n"
+        f"To verify your email address and activate your account, please open the following link:\n"
+        f"{verify_link}\n\n"
+        f"This verification link will expire in {hours} hours and can only be used once.\n\n"
+        f"If you did not create this account, you can safely ignore this email.\n\n"
+        f"Gujarat State Disaster Management Operations"
+    )
+    safe_name = html_lib.escape(recipient_name)
+    html = f"""<!DOCTYPE html>
+<html>
+<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
+    <h2 style="color: #0369a1;">ResQ Gujarat Disaster Response Hub</h2>
+    <p>Hello <strong>{safe_name}</strong>,</p>
+    <p>Thank you for registering as a citizen on the <strong>ResQ Disaster Response Coordination Hub</strong>.</p>
+    <p>Please click the button below to verify your email address and activate your account:</p>
+    <p style="margin: 30px 0;">
+        <a href="{verify_link}" style="background-color: #0369a1; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">Verify My Email</a>
+    </p>
+    <p style="font-size: 0.9em; color: #666;">Or copy and paste this link in your browser:<br/><a href="{verify_link}">{verify_link}</a></p>
+    <p style="font-size: 0.85em; color: #888;">This verification link will expire in {hours} hours and is single-use.<br/>If you did not register on ResQ, please ignore this email.</p>
+</body>
+</html>"""
+    return _send_raw_email(to_email, subject, text, html)
 
 
 def send_notification_email(to_email: str, recipient_name: str, title: str, body: str) -> bool:

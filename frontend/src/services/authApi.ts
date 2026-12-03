@@ -97,6 +97,52 @@ export async function submitResetPassword(
   return { success: true, message: res.data.message || "Password has been reset successfully." };
 }
 
+// ── Citizen email verification ──────────────────────────────────────────
+
+/** Validate a citizen's single-use email verification token and activate the account. */
+export async function verifyEmailToken(token: string): Promise<{
+  verified: boolean;
+  email?: string;
+  message?: string;
+  error?: string;
+  errorCode?: string;
+}> {
+  const res = await callBackend("/api/v1/auth/verify-email", {
+    body: { token: token.trim() },
+  });
+  if (!res.ok) {
+    return {
+      verified: false,
+      error: errorText(res, "Invalid or expired verification link."),
+      errorCode: typeof res.data?.error?.code === "string" ? res.data.error.code : undefined,
+    };
+  }
+  return {
+    verified: true,
+    email: typeof res.data.email === "string" ? res.data.email : undefined,
+    message: res.data.message || "Your email address has been verified. You can now sign in.",
+  };
+}
+
+/** Request a fresh verification link for an unverified citizen account (anti-enumeration). */
+export async function resendVerificationEmail(
+  email: string,
+): Promise<{ success: boolean; message: string; error?: string }> {
+  const res = await callBackend("/api/v1/auth/verify-email/resend", {
+    body: { email: email.trim().toLowerCase() },
+  });
+  if (!res.ok) {
+    const message = errorText(res, "Could not resend verification email. Try again shortly.");
+    return { success: false, message, error: message };
+  }
+  return {
+    success: true,
+    message:
+      res.data.message ||
+      "If an unverified citizen account exists for this email, a new verification link has been sent.",
+  };
+}
+
 // ── Invitation setup ────────────────────────────────────────────────────
 
 /** Check an invitation token before showing the account setup form. */

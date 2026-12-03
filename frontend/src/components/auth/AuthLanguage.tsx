@@ -74,6 +74,25 @@ type AuthCopy = {
   lockedHint: string;
   incorrectCredentials: string;
   incorrectCredentialsHint: string;
+  verifyEmailPendingTitle: string;
+  verifyEmailPendingBody: (email: string) => string;
+  verifyEmailCheckSpam: string;
+  resendVerification: string;
+  resendingVerification: string;
+  verificationResent: string;
+  goToSignIn: string;
+  emailNotVerified: string;
+  emailNotVerifiedHint: string;
+  verifyingEmail: string;
+  emailVerifiedTitle: string;
+  emailVerifiedBody: string;
+  signInNow: string;
+  verificationLinkExpiredTitle: string;
+  verificationLinkInvalidTitle: string;
+  verificationMissingTokenTitle: string;
+  verificationMissingTokenBody: string;
+  requestNewVerificationLink: string;
+  backToSignIn: string;
 };
 
 const COPY: Record<AuthLanguage, AuthCopy> = {
@@ -136,6 +155,27 @@ const COPY: Record<AuthLanguage, AuthCopy> = {
     lockedHint: "Wait a few minutes before trying again, or ask your team lead for help.",
     incorrectCredentials: "That email or password is not correct.",
     incorrectCredentialsHint: "Check for spaces or capital letters. Use “Show” to see what you typed.",
+    verifyEmailPendingTitle: "Check your email to verify your account",
+    verifyEmailPendingBody: (email) =>
+      `We sent a verification link to ${email || "your email address"}. Open that link to activate your account before signing in.`,
+    verifyEmailCheckSpam: "If it does not arrive within a minute, check your spam folder or request a new link below.",
+    resendVerification: "Resend verification email",
+    resendingVerification: "Sending verification email…",
+    verificationResent: "If an unverified account exists for this email, a new verification link has been sent.",
+    goToSignIn: "Go to Sign in →",
+    emailNotVerified: "Your email address is not verified yet.",
+    emailNotVerifiedHint: "Open the verification link sent to your email, or request a new link below.",
+    verifyingEmail: "Verifying your email address…",
+    emailVerifiedTitle: "Email verified",
+    emailVerifiedBody: "Your citizen account is now active. You can sign in to report incidents and track updates.",
+    signInNow: "Sign in now →",
+    verificationLinkExpiredTitle: "Verification link expired",
+    verificationLinkInvalidTitle: "Verification link invalid or already used",
+    verificationMissingTokenTitle: "Verify your email address",
+    verificationMissingTokenBody:
+      "Open the verification link from your sign-up email, or enter your email address below to receive a new link.",
+    requestNewVerificationLink: "Send new verification link",
+    backToSignIn: "← Back to Sign in",
   },
   hi: {
     language: "भाषा",
@@ -196,6 +236,27 @@ const COPY: Record<AuthLanguage, AuthCopy> = {
     lockedHint: "कुछ मिनट प्रतीक्षा करें या मदद के लिए अपनी टीम के प्रमुख से संपर्क करें।",
     incorrectCredentials: "ईमेल या पासवर्ड सही नहीं है।",
     incorrectCredentialsHint: "अतिरिक्त स्पेस या बड़े अक्षर जाँचें। आपने क्या टाइप किया है, यह देखने के लिए “दिखाएँ” चुनें।",
+    verifyEmailPendingTitle: "अपना खाता सक्रिय करने के लिए ईमेल जाँचें",
+    verifyEmailPendingBody: (email) =>
+      `हमने ${email || "आपके ईमेल पते"} पर एक सत्यापन लिंक भेजा है। साइन इन करने से पहले खाता सक्रिय करने के लिए उस लिंक को खोलें।`,
+    verifyEmailCheckSpam: "यदि एक मिनट में ईमेल न मिले, तो स्पैम फ़ोल्डर जाँचें या नीचे नया लिंक भेजें।",
+    resendVerification: "सत्यापन ईमेल फिर से भेजें",
+    resendingVerification: "सत्यापन ईमेल भेजा जा रहा है…",
+    verificationResent: "यदि इस ईमेल के लिए कोई असत्यापित खाता है, तो नया सत्यापन लिंक भेज दिया गया है।",
+    goToSignIn: "साइन इन पर जाएँ →",
+    emailNotVerified: "आपका ईमेल पता अभी सत्यापित नहीं हुआ है।",
+    emailNotVerifiedHint: "अपने ईमेल पर भेजा गया सत्यापन लिंक खोलें, या नीचे नया लिंक मँगवाएँ।",
+    verifyingEmail: "आपका ईमेल पता सत्यापित किया जा रहा है…",
+    emailVerifiedTitle: "ईमेल सत्यापित हो गया",
+    emailVerifiedBody: "आपका नागरिक खाता अब सक्रिय है। अब आप साइन इन करके घटनाओं की सूचना दे सकते हैं।",
+    signInNow: "अभी साइन इन करें →",
+    verificationLinkExpiredTitle: "सत्यापन लिंक की समय-सीमा समाप्त हो गई है",
+    verificationLinkInvalidTitle: "सत्यापन लिंक अमान्य है या पहले ही उपयोग किया जा चुका है",
+    verificationMissingTokenTitle: "अपना ईमेल पता सत्यापित करें",
+    verificationMissingTokenBody:
+      "अपने पंजीकरण ईमेल से सत्यापन लिंक खोलें, या नया लिंक पाने के लिए नीचे अपना ईमेल दर्ज करें।",
+    requestNewVerificationLink: "नया सत्यापन लिंक भेजें",
+    backToSignIn: "← साइन इन पर लौटें",
   },
   gu: {
     language: "ભાષા",
@@ -256,6 +317,27 @@ const COPY: Record<AuthLanguage, AuthCopy> = {
     lockedHint: "ફરી પ્રયાસ કરતા પહેલાં થોડી મિનિટ રાહ જુઓ અથવા તમારી ટીમના લીડરનો સંપર્ક કરો.",
     incorrectCredentials: "આ ઇમેઇલ અથવા પાસવર્ડ સાચો નથી.",
     incorrectCredentialsHint: "વધારાની ખાલી જગ્યા અથવા મોટા અક્ષરો તપાસો. તમે શું લખ્યું છે તે જોવા માટે “બતાવો” પસંદ કરો.",
+    verifyEmailPendingTitle: "તમારું ખાતું સક્રિય કરવા માટે ઇમેઇલ તપાસો",
+    verifyEmailPendingBody: (email) =>
+      `અમે ${email || "તમારા ઇમેઇલ સરનામા"} પર ચકાસણી લિંક મોકલી છે. સાઇન ઇન કરતા પહેલાં ખાતું સક્રિય કરવા માટે તે લિંક ખોલો.`,
+    verifyEmailCheckSpam: "જો એક મિનિટમાં ઇમેઇલ ન મળે, તો સ્પામ ફોલ્ડર તપાસો અથવા નીચે નવી લિંક મંગાવો.",
+    resendVerification: "ચકાસણી ઇમેઇલ ફરી મોકલો",
+    resendingVerification: "ચકાસણી ઇમેઇલ મોકલાઈ રહ્યો છે…",
+    verificationResent: "જો આ ઇમેઇલ માટે અપ્રમાણિત ખાતું હશે, તો નવી ચકાસણી લિંક મોકલવામાં આવી છે.",
+    goToSignIn: "સાઇન ઇન પર જાઓ →",
+    emailNotVerified: "તમારું ઇમેઇલ સરનામું હજી ચકાસાયેલું નથી.",
+    emailNotVerifiedHint: "તમારા ઇમેઇલ પર મોકલેલી ચકાસણી લિંક ખોલો, અથવા નીચે નવી લિંક મંગાવો.",
+    verifyingEmail: "તમારું ઇમેઇલ સરનામું ચકાસાઈ રહ્યું છે…",
+    emailVerifiedTitle: "ઇમેઇલ ચકાસાયેલ છે",
+    emailVerifiedBody: "તમારું નાગરિક ખાતું હવે સક્રિય છે. તમે સાઇન ઇન કરીને ઘટનાની જાણ કરી શકો છો.",
+    signInNow: "હમણાં સાઇન ઇન કરો →",
+    verificationLinkExpiredTitle: "ચકાસણી લિંકની સમયમર્યાદા સમાપ્ત થઈ ગઈ છે",
+    verificationLinkInvalidTitle: "ચકાસણી લિંક અમાન્ય છે અથવા પહેલાથી વપરાયેલી છે",
+    verificationMissingTokenTitle: "તમારું ઇમેઇલ સરનામું ચકાસો",
+    verificationMissingTokenBody:
+      "તમારા નોંધણી ઇમેઇલમાંથી ચકાસણી લિંક ખોલો, અથવા નવી લિંક મેળવવા માટે નીચે તમારો ઇમેઇલ દાખલ કરો.",
+    requestNewVerificationLink: "નવી ચકાસણી લિંક મોકલો",
+    backToSignIn: "← સાઇન ઇન પર પાછા જાઓ",
   },
 };
 

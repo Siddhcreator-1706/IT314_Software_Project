@@ -77,6 +77,14 @@ class GoogleAuthRequest(BaseModel):
     credential: str = Field(min_length=10, description="Google ID Token issued by Google Identity Services")
 
 
+class VerifyEmailRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=256)
+
+
+class ResendVerificationRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
 def _ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
@@ -88,7 +96,8 @@ def _load_account(conn, *, email: str | None = None, user_id: uuid.UUID | None =
                a.password_hash, a.mfa_enabled, a.mfa_secret, a.failed_login_count,
                a.locked_until, a.token_version,
                a.invitation_token_hash, a.invitation_expires_at,
-               a.password_reset_token_hash, a.password_reset_expires_at
+               a.password_reset_token_hash, a.password_reset_expires_at,
+               a.email_verification_token_hash, a.email_verification_expires_at
         FROM users u
         JOIN roles r ON r.role_id = u.role_id
         JOIN user_auth a ON a.user_id = u.user_id
@@ -105,7 +114,8 @@ _ACCOUNT_BY_TOKEN_SQL = """
            a.password_hash, a.mfa_enabled, a.mfa_secret, a.failed_login_count,
            a.locked_until, a.token_version,
            a.invitation_token_hash, a.invitation_expires_at,
-           a.password_reset_token_hash, a.password_reset_expires_at
+           a.password_reset_token_hash, a.password_reset_expires_at,
+           a.email_verification_token_hash, a.email_verification_expires_at
     FROM users u
     JOIN roles r ON r.role_id = u.role_id
     JOIN user_auth a ON a.user_id = u.user_id
@@ -114,10 +124,16 @@ _ACCOUNT_BY_TOKEN_SQL = """
 """
 _ACCOUNT_BY_INVITATION = _ACCOUNT_BY_TOKEN_SQL.replace("{column}", "invitation_token_hash")
 _ACCOUNT_BY_RESET = _ACCOUNT_BY_TOKEN_SQL.replace("{column}", "password_reset_token_hash")
+_ACCOUNT_BY_VERIFICATION = _ACCOUNT_BY_TOKEN_SQL.replace("{column}", "email_verification_token_hash")
 
 
 def _load_account_by_token(conn, *, token_type: str, token_hash: str):
-    query = _ACCOUNT_BY_INVITATION if token_type == "invitation" else _ACCOUNT_BY_RESET
+    if token_type == "invitation":
+        query = _ACCOUNT_BY_INVITATION
+    elif token_type == "verification":
+        query = _ACCOUNT_BY_VERIFICATION
+    else:
+        query = _ACCOUNT_BY_RESET
     return conn.execute(query, (token_hash,)).fetchone()
 
 
@@ -248,6 +264,14 @@ def signup(body: SignupRequest, request: Request):
     _check_password_policy(body.password)
     ip = _ip(request)
     email = body.email.strip().lower()
+    full_name = body.full_name.strip()
+    phone = body.phone.strip() if body.phone else None
+
+    settings = get_settings()
+    token = security.generate_secure_token(32)
+    token_hash = security.hash_token(token)
+    expires_at = datetime.now(UTC) + timedelta(hours=settings.email_verification_token_hours)
+
     with db.transaction() as conn:
         existing = conn.execute("SELECT 1 FROM users WHERE email = %s::citext", (email,)).fetchone()
         if existing:
@@ -256,16 +280,22 @@ def signup(body: SignupRequest, request: Request):
         user_id = conn.execute(
             """
             INSERT INTO users (role_id, email, full_name, phone, status)
-            SELECT role_id, %s, %s, %s, 'ACTIVE' FROM roles WHERE code = 'NORMAL_USER'
+            SELECT role_id, %s, %s, %s, 'PENDING_VERIFICATION' FROM roles WHERE code = 'NORMAL_USER'
             RETURNING user_id
             """,
-            (email, body.full_name.strip(), body.phone.strip() if body.phone else None),
+            (email, full_name, phone),
         ).fetchone()["user_id"]
 
         password_hash = security.hash_password(body.password)
         conn.execute(
-            "INSERT INTO user_auth (user_id, password_hash, mfa_enabled, mfa_secret) VALUES (%s, %s, FALSE, NULL)",
-            (user_id, password_hash),
+            """
+            INSERT INTO user_auth (
+                user_id, password_hash, mfa_enabled, mfa_secret,
+                email_verification_token_hash, email_verification_expires_at
+            )
+            VALUES (%s, %s, FALSE, NULL, %s, %s)
+            """,
+            (user_id, password_hash, token_hash, expires_at),
         )
 
         audit.record(
@@ -275,27 +305,129 @@ def signup(body: SignupRequest, request: Request):
             entity_type="user",
             entity_id=user_id,
             result="SUCCESS",
+            rationale="Citizen self-registered; awaiting email verification",
             ip=ip,
         )
 
-        account = _load_account(conn, user_id=user_id)
-        # Email verification is a documented stub: the link is only logged/outboxed, never enforced.
-        email_service.send_verification_email(email, body.full_name.strip())
-        result = _complete_login(conn, account, ip, mfa=False)
-        # Contract s.2.1 fields, in addition to the sign-in fields so the client can start a session at once.
-        result.update(
-            user_id=str(user_id),
-            email=account["email"],
-            full_name=account["full_name"],
-            role=account["role"],
-            status="ACTIVE",
+    email_service.send_verification_email(email, full_name, token)
+    return {
+        "user_id": str(user_id),
+        "email": email,
+        "full_name": full_name,
+        "role": "NORMAL_USER",
+        "status": "PENDING_VERIFICATION",
+        "verification_required": True,
+        "message": "Account created. Please check your email and click the verification link to activate your account.",
+    }
+
+
+@router.post("/auth/verify-email", dependencies=[rate_limit("verify-email", 20, 900)])
+def verify_email(body: VerifyEmailRequest, request: Request):
+    """Validate a citizen's single-use email verification token and activate the account."""
+    ip = _ip(request)
+    token_hash = security.hash_token(body.token)
+
+    with db.transaction() as conn:
+        account = _load_account_by_token(conn, token_type="verification", token_hash=token_hash)
+        if account is None or account["role"] != "NORMAL_USER" or account["status"] != "PENDING_VERIFICATION":
+            raise ApiError(400, "VERIFICATION_TOKEN_INVALID", "Invalid or already used verification link.")
+        if (
+            account["email_verification_expires_at"] is None
+            or account["email_verification_expires_at"] < datetime.now(UTC)
+        ):
+            raise ApiError(
+                400,
+                "VERIFICATION_TOKEN_EXPIRED",
+                "This verification link has expired. Please request a new verification email.",
+            )
+
+        conn.execute(
+            "UPDATE users SET status = 'ACTIVE', updated_at = now() WHERE user_id = %s",
+            (account["user_id"],),
         )
-        return result
+        conn.execute(
+            """
+            UPDATE user_auth
+            SET email_verification_token_hash = NULL,
+                email_verification_expires_at = NULL,
+                updated_at = now()
+            WHERE user_id = %s
+            """,
+            (account["user_id"],),
+        )
+        audit.record(
+            conn,
+            actor=None,
+            action="EMAIL_VERIFIED",
+            entity_type="user",
+            entity_id=account["user_id"],
+            result="SUCCESS",
+            rationale="Citizen email ownership verified via token link",
+            ip=ip,
+        )
+
+    return {
+        "verified": True,
+        "status": "ACTIVE",
+        "email": account["email"],
+        "message": "Your email address has been verified. You can now sign in.",
+    }
+
+
+@router.post("/auth/verify-email/resend", dependencies=[rate_limit("verify-resend", 5, 900)])
+def resend_verification_email(body: ResendVerificationRequest, request: Request):
+    """Issue a fresh email verification link for an unverified citizen account (anti-enumeration)."""
+    ip = _ip(request)
+    email = body.email.strip().lower()
+    settings = get_settings()
+
+    to_send: tuple[str, str, str] | None = None
+    with db.transaction() as conn:
+        account = _load_account(conn, email=email)
+        if (
+            account is not None
+            and account["role"] == "NORMAL_USER"
+            and account["status"] == "PENDING_VERIFICATION"
+            and not _is_locked(account)
+        ):
+            token = security.generate_secure_token(32)
+            token_hash = security.hash_token(token)
+            expires_at = datetime.now(UTC) + timedelta(hours=settings.email_verification_token_hours)
+
+            conn.execute(
+                """
+                UPDATE user_auth
+                SET email_verification_token_hash = %s,
+                    email_verification_expires_at = %s,
+                    updated_at = now()
+                WHERE user_id = %s
+                """,
+                (token_hash, expires_at, account["user_id"]),
+            )
+            audit.record(
+                conn,
+                actor=None,
+                action="VERIFICATION_EMAIL_RESENT",
+                entity_type="user",
+                entity_id=account["user_id"],
+                result="SUCCESS",
+                rationale="Fresh email verification link requested",
+                ip=ip,
+            )
+            to_send = (account["email"], account["full_name"], token)
+
+    if to_send is not None:
+        email_service.send_verification_email(*to_send)
+
+    return {
+        "message": "If an unverified citizen account exists for this email, a new verification link has been sent.",
+    }
 
 
 @router.post("/auth/login", dependencies=[rate_limit("login", 20, 300)])
 def login(body: LoginRequest, request: Request):
     ip = _ip(request)
+    email_not_verified = False
 
     with db.transaction() as conn:
         account = _load_account(conn, email=body.email.strip())
@@ -310,10 +442,22 @@ def login(body: LoginRequest, request: Request):
                 "ACCOUNT_NOT_SETUP",
                 "This account setup is pending. Please use the invitation link sent to your email to set your password.",
             )
-        if account["status"] != "ACTIVE":
+        if account["status"] not in ("ACTIVE", "PENDING_VERIFICATION"):
             raise ApiError(401, "INVALID_CREDENTIALS", _GENERIC)
         if not security.verify_password(account["password_hash"], body.password):
             _register_failure(conn, account, ip, "wrong password")
+        elif account["status"] == "PENDING_VERIFICATION":
+            audit.record(
+                conn,
+                actor=None,
+                action="LOGIN_FAILED",
+                entity_type="user",
+                entity_id=account["user_id"],
+                result="FAILURE",
+                rationale="email not verified",
+                ip=ip,
+            )
+            email_not_verified = True
         elif account["role"] in STAFF_ROLES:
             if not account["mfa_enabled"] or account["mfa_secret"] is None:
                 raise ApiError(
@@ -331,6 +475,12 @@ def login(body: LoginRequest, request: Request):
             return {"mfa_required": True, "mfa_token": token}
         else:
             return _complete_login(conn, account, ip, mfa=False)
+    if email_not_verified:
+        raise ApiError(
+            403,
+            "EMAIL_NOT_VERIFIED",
+            "Please verify your email address before signing in. Check your inbox or request a new verification link.",
+        )
     # Reached only after a recorded failure; the transaction above has committed it.
     raise ApiError(401, "INVALID_CREDENTIALS", _GENERIC)
 
@@ -514,8 +664,39 @@ def _google_sign_in(email: str, name: str, google_sub: str, ip: str | None) -> d
             # role is checked before status and the person is told to use password and MFA instead.
             if account["role"] != "NORMAL_USER":
                 raise _GoogleStaffRefused(account["user_id"])
-            if _is_locked(account) or account["status"] != "ACTIVE":
+            if _is_locked(account) or account["status"] not in ("ACTIVE", "PENDING_VERIFICATION"):
                 raise ApiError(401, "INVALID_CREDENTIALS", _GENERIC)
+
+            if account["status"] == "PENDING_VERIFICATION":
+                # Google verified email ownership: activate account and clear any unverified
+                # verification token or pre-verification password to prevent pre-hijacking.
+                conn.execute(
+                    "UPDATE users SET status = 'ACTIVE', updated_at = now() WHERE user_id = %s",
+                    (account["user_id"],),
+                )
+                conn.execute(
+                    """
+                    UPDATE user_auth
+                    SET password_hash = NULL,
+                        email_verification_token_hash = NULL,
+                        email_verification_expires_at = NULL,
+                        token_version = token_version + 1,
+                        updated_at = now()
+                    WHERE user_id = %s
+                    """,
+                    (account["user_id"],),
+                )
+                audit.record(
+                    conn,
+                    actor=None,
+                    action="EMAIL_VERIFIED",
+                    entity_type="user",
+                    entity_id=account["user_id"],
+                    result="SUCCESS",
+                    rationale="Citizen email verified via Google OAuth 2.0",
+                    ip=ip,
+                )
+                account = _load_account(conn, user_id=account["user_id"])
 
             audit.record(
                 conn,

@@ -111,27 +111,31 @@
   "email": "citizen@example.in",
   "password": "StrongPassword123!",
   "full_name": "Ramesh Patel",
-  "phone": "+919876543210",
-  "preferred_language": "gu"
+  "phone": "+919876543210"
 }
 ```
-* **Response (201 Created):** the account fields below plus the sign-in fields of 2.2 (`access_token`, `expires_in`, `user`, …), so the client can start a session immediately.
+* **Response (201 Created):** creates the account in `PENDING_VERIFICATION`, stores a single-use SHA-256 verification token (valid for `EMAIL_VERIFICATION_TOKEN_HOURS`, default 24), and sends a verification link (`…/verify-email?token=…`). No session token is issued until email ownership is verified.
 ```json
 {
   "user_id": "7a35eb42-6362-47d3-8e41-0f7300c14b43",
   "email": "citizen@example.in",
   "full_name": "Ramesh Patel",
   "role": "NORMAL_USER",
-  "status": "ACTIVE",
-  "access_token": "eyJhbGciOi...",
-  "token_type": "bearer",
-  "expires_in": 3600
+  "status": "PENDING_VERIFICATION",
+  "verification_required": true,
+  "message": "Account created. Please check your email and click the verification link to activate your account."
 }
 ```
 * **Errors:**
   * `409 DUPLICATE_EMAIL`: Email already exists (`{"error": {"code": "DUPLICATE_EMAIL", "message": "An account with this email already exists."}}`).
   * `422 WEAK_PASSWORD`: Password does not meet security policy (minimum 8 chars, 1 digit, 1 special symbol).
   * `429 RATE_LIMITED`: Rate limit exceeded on registration attempts.
+
+### 2.1a Email Verification
+* **Verify token:** `POST /api/v1/auth/verify-email` (rate limit 20 per 15 minutes). Body `{"token": "…"}`. Validates the single-use hashed token, activates the citizen account (`ACTIVE`), clears the token, and records an `EMAIL_VERIFIED` audit entry.
+  * **Response (200 OK):** `{"verified": true, "status": "ACTIVE", "email": "citizen@example.in", "message": "Your email address has been verified. You can now sign in."}`
+  * **Errors:** `400 VERIFICATION_TOKEN_INVALID` (unknown or already used), `400 VERIFICATION_TOKEN_EXPIRED` (expired; request a new one).
+* **Resend link:** `POST /api/v1/auth/verify-email/resend` (rate limit 5 per 15 minutes). Body `{"email": "citizen@example.in"}`. Always answers `200 OK` with `{"message": "If an unverified citizen account exists for this email, a new verification link has been sent."}` (anti-enumeration); if an unverified citizen account exists, replaces the stored token hash (invalidating any earlier link) and sends a fresh email.
 
 ### 2.2 Sign In (citizens and staff)
 * **Path:** `POST /api/v1/auth/login`
@@ -165,6 +169,7 @@
 * **Lifetimes:** access tokens last `ACCESS_TOKEN_MINUTES` (default 15; `expires_in` is in seconds) and are renewed with a refresh token (section 9). Repeated failures lock the account for `LOGIN_LOCKOUT_MINUTES` (default 15).
 * **Errors:**
   * `401 INVALID_CREDENTIALS`: wrong email or password, locked or disabled account (one generic message, so account existence is not revealed).
+  * `403 EMAIL_NOT_VERIFIED`: citizen account has not verified email ownership yet; open the emailed verification link or resend it.
   * `403 ACCOUNT_NOT_SETUP`: an invited account has not finished setup; use the emailed invitation link (9.2).
   * `403 MFA_NOT_ENROLLED`: a staff account has no authenticator enrolled.
   * `401 MFA_CHALLENGE_INVALID` / `401 MFA_INVALID` (MFA step): the challenge expired / the code is wrong.
@@ -1127,6 +1132,7 @@ Staff accounts (`DISASTER_MGMT`, `FIELD_TEAM`, `APP_MGMT`) are never created wit
 | Code | HTTP | Meaning |
 | :--- | :--- | :--- |
 | `INVALID_CREDENTIALS` | 401 | Sign-in failed (generic on purpose) |
+| `EMAIL_NOT_VERIFIED` | 403 | Citizen email address has not been verified yet |
 | `ACCOUNT_NOT_SETUP` | 403 | Invited account has not completed setup |
 | `MFA_NOT_ENROLLED` | 403 | Staff account without an authenticator |
 | `MFA_CHALLENGE_INVALID` | 401 | MFA sign-in challenge expired or invalid |
@@ -1134,6 +1140,8 @@ Staff accounts (`DISASTER_MGMT`, `FIELD_TEAM`, `APP_MGMT`) are never created wit
 | `MFA_SETUP_EXPIRED` | 401 | Invitation MFA setup session expired |
 | `MFA_REQUIRED` | 401 | Route needs an MFA-verified session |
 | `RESET_TOKEN_INVALID` | 400 | Password-reset link unknown, used or expired |
+| `VERIFICATION_TOKEN_INVALID` | 400 | Email-verification link unknown or already used |
+| `VERIFICATION_TOKEN_EXPIRED` | 400 | Email-verification link expired |
 | `INVITATION_INVALID` | 400 | Invitation link unknown, used or expired |
 | `CANNOT_INVITE_CITIZEN` / `INVALID_ROLE` / `UNKNOWN_PERMISSION` | 400 | Invalid invitation request |
 | `PRIVILEGE_ESCALATION` / `INVITER_REQUIRED` | 403 | Caller may not issue this invitation |

@@ -100,6 +100,51 @@ def test_new_google_user_becomes_a_citizen(client, sql, google_configured):
     assert role["code"] == "NORMAL_USER"
 
 
+def test_pending_verification_citizen_is_activated_by_google_and_unverified_password_cleared(
+    client, sql, google_configured
+):
+    from app.services import email as email_service
+
+    email = f"google-pending-{uuid.uuid4().hex[:10]}@test.drch"
+    reg = client.post(
+        "/api/v1/auth/signup",
+        json={"email": email, "password": "PreReg-Password1!", "full_name": "Pending Citizen"},
+    )
+    assert reg.status_code == 201 and reg.json()["status"] == "PENDING_VERIFICATION"
+
+    patcher = _tokeninfo({"aud": CLIENT_ID, "email": email, "email_verified": "true", "name": "Real Owner", "sub": "42"})
+    try:
+        resp = _post(client)
+    finally:
+        patcher.stop()
+        email_service.clear_outbox()
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["access_token"]
+
+    row = sql.execute(
+        """
+        SELECT u.user_id, u.status, a.password_hash, a.email_verification_token_hash
+        FROM users u JOIN user_auth a ON a.user_id = u.user_id
+        WHERE u.email = %s
+        """,
+        (email,),
+    ).fetchone()
+    assert row["status"] == "ACTIVE"
+    assert row["email_verification_token_hash"] is None
+    assert row["password_hash"] is None
+
+    # Pre-verification password can no longer be used to sign in (prevents pre-hijacking).
+    pw_login = client.post("/api/v1/auth/login", json={"email": email, "password": "PreReg-Password1!"})
+    assert pw_login.status_code == 401
+
+    verified_audit = sql.execute(
+        "SELECT result FROM audit_logs WHERE entity_id = %s AND action = 'EMAIL_VERIFIED'",
+        (row["user_id"],),
+    ).fetchone()
+    assert verified_audit is not None and verified_audit["result"] == "SUCCESS"
+
+
 def test_staff_account_cannot_sign_in_with_google(client, make, google_configured):
     staff = make.staff("DISPATCH")
     patcher = _tokeninfo({"aud": CLIENT_ID, "email": staff["email"], "email_verified": "true", "name": "x", "sub": "9"})

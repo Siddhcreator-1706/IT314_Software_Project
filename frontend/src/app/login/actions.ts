@@ -5,7 +5,13 @@ import { redirect } from "next/navigation";
 
 import { API_URL, MFA_COOKIE, REFRESH_COOKIE, SESSION_COOKIE, cookieOptions, homeFor, setSessionCookies } from "@/lib/session";
 
-export type LoginState = { step: "password" | "mfa"; error?: string; email?: string };
+export type LoginState = { step: "password" | "mfa"; error?: string; errorCode?: string; email?: string };
+export type RegisterState = {
+  error?: string;
+  pendingVerification?: boolean;
+  email?: string;
+  message?: string;
+};
 
 type ApiError = { error?: { code?: string; message?: string } };
 
@@ -61,7 +67,13 @@ async function signIn(form: FormData): Promise<LoginState> {
 
   const res = await post("/api/v1/auth/login", { email, password });
   if (!res.ok) {
-    return { step: "password", error: (res.data as ApiError).error?.message ?? "Sign-in failed.", email };
+    const err = (res.data as ApiError).error;
+    return {
+      step: "password",
+      error: err?.message ?? "Sign-in failed.",
+      errorCode: err?.code,
+      email,
+    };
   }
   if (!res.data.mfa_required) {
     // Citizens authenticate without MFA (SRS s.15.3)
@@ -109,16 +121,27 @@ export async function authenticate(prev: LoginState, form: FormData): Promise<Lo
   return form.get("intent") === "mfa" ? verifyCode(prev, form) : signIn(form);
 }
 
-export async function register(_prev: { error?: string }, form: FormData): Promise<{ error?: string }> {
+export async function register(_prev: RegisterState, form: FormData): Promise<RegisterState> {
+  const email = String(form.get("email") ?? "").trim().toLowerCase();
   const res = await post("/api/v1/auth/register", {
-    email: String(form.get("email") ?? "").trim(),
+    email,
     password: String(form.get("password") ?? ""),
     full_name: String(form.get("full_name") ?? "").trim(),
     phone: String(form.get("phone") ?? "").trim() || null,
   });
   if (!res.ok) return { error: (res.data as ApiError).error?.message ?? "Registration failed." };
+
+  const token = res.data.access_token || res.data.token;
+  if (!token || res.data.verification_required || res.data.status === "PENDING_VERIFICATION") {
+    return {
+      pendingVerification: true,
+      email: typeof res.data.email === "string" ? res.data.email : email,
+      message: typeof res.data.message === "string" ? res.data.message : undefined,
+    };
+  }
+
   const jar = await cookies();
-  setSessionCookies(jar, res.data);
+  setSessionCookies(jar, { ...res.data, access_token: token });
   redirect("/citizen/dashboard");
 }
 

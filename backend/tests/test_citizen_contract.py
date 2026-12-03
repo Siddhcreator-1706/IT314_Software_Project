@@ -12,6 +12,9 @@ PATHS = SPEC["paths"]
     "path,method",
     [
         ("/api/v1/auth/register", "post"),
+        ("/api/v1/auth/signup", "post"),
+        ("/api/v1/auth/verify-email", "post"),
+        ("/api/v1/auth/verify-email/resend", "post"),
         ("/api/v1/auth/login", "post"),
         ("/api/v1/incidents", "post"),
         ("/api/v1/me/incidents", "get"),

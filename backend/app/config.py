@@ -73,6 +73,7 @@ class Settings:
     frontend_url: str = "http://localhost:3000"
     invitation_token_hours: int = 48
     password_reset_token_minutes: int = 15
+    email_verification_token_hours: int = 24
     refresh_idle_hours_staff: int = 48
     refresh_max_hours_staff: int = 168
     refresh_idle_hours_citizen: int = 720
@@ -142,6 +143,7 @@ def get_settings() -> Settings:
         frontend_url=os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/"),
         invitation_token_hours=_int("INVITATION_TOKEN_HOURS", 48),
         password_reset_token_minutes=_int("PASSWORD_RESET_TOKEN_MINUTES", 15),
+        email_verification_token_hours=_int("EMAIL_VERIFICATION_TOKEN_HOURS", 24),
         refresh_idle_hours_staff=_int("REFRESH_IDLE_HOURS_STAFF", 48),
         refresh_max_hours_staff=_int("REFRESH_MAX_HOURS_STAFF", 168),
         refresh_idle_hours_citizen=_int("REFRESH_IDLE_HOURS_CITIZEN", 720),
