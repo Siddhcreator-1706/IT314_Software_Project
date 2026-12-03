@@ -84,3 +84,29 @@ def test_ingestion_health_counts_all_states_and_identifies_latest_error(
     assert row["last_error_status"] == "PARTIAL"
     assert row["last_error"] == "newest partial detail"
     assert row["last_error_at"] is not None
+
+
+@pytest.mark.db
+def test_ingestion_health_ignores_errors_older_than_24_hours(
+    client, staff_user, monkeypatch, sql
+):
+    from uuid import uuid4
+
+    from app.routers.dm import ingestion as ing_mod
+
+    source = f"HEALTH_OLD_{uuid4().hex[:12]}"
+    monkeypatch.setattr(ing_mod, "enabled_adapters", lambda: [SimpleNamespace(name=source)])
+    sql.execute(
+        """INSERT INTO ingest_runs (source, status, started_at, finished_at, error_message)
+           VALUES (%s, 'FAILED', now() - interval '48 hours', now() - interval '48 hours', 'stale error'),
+                  (%s, 'SUCCESS', now() - interval '1 minute', now(), NULL)""",
+        (source, source),
+    )
+
+    response = client.get("/api/v1/dm/ingestion/health", headers=staff_user["headers"])
+    assert response.status_code == 200, response.text
+    row = response.json()["sources"][0]
+    assert row["status"] == "SUCCESS"
+    assert row["failures_24h"] == 0
+    assert row["last_error"] is None
+    assert row["last_error_at"] is None

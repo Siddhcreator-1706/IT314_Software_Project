@@ -375,30 +375,25 @@ def _ingestion_run_lock(settings) -> Iterator[bool]:
         yield True
         return
 
+    # Use a transaction-level advisory lock held open across the yield (without an
+    # intermediate commit) so PgBouncer transaction pooling keeps this connection
+    # pinned to the same PostgreSQL backend session until rollback/commit releases it.
     with db.get_pool().connection(timeout=10.0) as conn:
         locked = False
         try:
             acquired = conn.execute(
-                "SELECT pg_try_advisory_lock(%s) AS ok",
+                "SELECT pg_try_advisory_xact_lock(%s) AS ok",
                 (_INGESTION_LOCK,),
             ).fetchone()
             locked = bool(acquired and acquired.get("ok"))
-            conn.commit()
             yield locked
         finally:
-            if locked:
-                try:
-                    released = conn.execute(
-                        "SELECT pg_advisory_unlock(%s) AS ok",
-                        (_INGESTION_LOCK,),
-                    ).fetchone()
-                    conn.commit()
-                    if not released or not released.get("ok"):
-                        logger.error("Ingestion advisory lock was not held during release")
-                except Exception:
-                    # Discard a connection that might still own the session-level lock.
-                    logger.exception("Could not release ingestion advisory lock; closing connection")
-                    conn.close()
+            try:
+                conn.rollback()
+            except Exception:
+                # Discard a connection whose transaction/lock state cannot be cleared.
+                logger.exception("Could not release ingestion advisory lock; closing connection")
+                conn.close()
 
 
 def _store_alerts(items: list[dict[str, Any]]) -> int:

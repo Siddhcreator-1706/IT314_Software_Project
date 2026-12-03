@@ -278,6 +278,104 @@ def test_feed_links_read_atom_href_attributes():
     assert SachetAdapter._feed_links(atom) == ["https://sachet.ndma.gov.in/cap/a.xml"]
 
 
+def test_feed_links_extract_html_listing_cap_links_only():
+    html = """<html>
+    <head><META http-equiv="Content-Type" content="text/html; charset=UTF-8"></head>
+    <body>
+      <a href="https://sachet.ndma.gov.in/cap_public_website/index.html">Home</a>
+      <a href="https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml">Self RSS</a>
+      <a href="https://sachet.ndma.gov.in/cap_public_website/FetchXMLFile?identifier=101">Alert 1</a>
+      <a href="https://sachet.ndma.gov.in/cap_public_website/FetchXMLFile?identifier=101">Dup</a>
+      <a href="http://sachet.ndma.gov.in/cap_public_website/FetchXMLFile?identifier=102">HTTP</a>
+      <a href="https://evil.example/cap_public_website/FetchXMLFile?identifier=103">Off-host</a>
+    </body></html>"""
+    assert SachetAdapter._feed_links(html) == [
+        "https://sachet.ndma.gov.in/cap_public_website/FetchXMLFile?identifier=101"
+    ]
+
+
+def test_fetch_follows_html_listing_links_to_cap_documents(http, gujarat_box):
+    feed_url = "https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml"
+    html = """<!DOCTYPE html><html><head><META charset="UTF-8"><br></head><body>
+      <a href="https://sachet.ndma.gov.in/cap_public_website/FetchXMLFile?identifier=guj1">Guj</a>
+    </body></html>"""
+    docs = {
+        "/cap_public_website/rss/rss_india.xml": html,
+        "/cap_public_website/FetchXMLFile": _alert("cap-html-guj", _info()),
+    }
+    seen = http(lambda request: httpx.Response(200, text=docs[request.url.path]))
+
+    rows = SachetAdapter(feed_url).fetch()
+
+    assert [r["source_uid"] for r in rows] == ["cap-html-guj"]
+    assert [r.url.path for r in seen] == [
+        "/cap_public_website/rss/rss_india.xml",
+        "/cap_public_website/FetchXMLFile",
+    ]
+
+
+def test_fetch_reuses_single_http_client_and_isolates_single_unreachable_link(monkeypatch, gujarat_box):
+    monkeypatch.setattr(sachet, "_HTTP_CACHE", {})
+    clients_created = 0
+    html = """<html><body>
+      <a href="https://sachet.ndma.gov.in/cap_public_website/FetchXMLFile?identifier=good">Good</a>
+      <a href="https://sachet.ndma.gov.in/cap_public_website/FetchXMLFile?identifier=down">Down</a>
+    </body></html>"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("rss_india.xml"):
+            return httpx.Response(200, text=html)
+        if "identifier=good" in str(request.url):
+            return httpx.Response(200, text=_alert("cap-good", _info()))
+        return httpx.Response(503, text="upstream busy")
+
+    def fake_client(**kwargs):
+        nonlocal clients_created
+        clients_created += 1
+        return _REAL_HTTPX_CLIENT(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(sachet.httpx, "Client", fake_client)
+
+    adapter = SachetAdapter("https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml")
+    rows = adapter.fetch()
+
+    assert clients_created == 1
+    assert [r["source_uid"] for r in rows] == ["cap-good"]
+    assert adapter.partial_failure is True
+    assert "1 unreachable CAP record(s)" in (adapter.partial_failure_message or "")
+
+
+def test_fetch_raises_when_all_linked_cap_requests_fail(http):
+    html = """<html><body>
+      <a href="https://sachet.ndma.gov.in/cap_public_website/FetchXMLFile?identifier=down">Down</a>
+    </body></html>"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("rss_india.xml"):
+            return httpx.Response(200, text=html)
+        return httpx.Response(503, text="down")
+
+    http(handler)
+    with pytest.raises(httpx.HTTPStatusError):
+        SachetAdapter("https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml").fetch()
+
+
+def test_fetch_retries_once_on_transient_transport_error(http, gujarat_box):
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.ConnectError("transient reset", request=request)
+        return httpx.Response(200, text=_alert("cap-retried", _info()))
+
+    http(handler)
+    rows = SachetAdapter("https://sachet.ndma.gov.in/cap_public_website/rss/rss_gujarat.xml").fetch()
+    assert attempts == 2
+    assert [r["source_uid"] for r in rows] == ["cap-retried"]
+
+
 def test_feed_links_ignore_non_feed_documents():
     assert SachetAdapter._feed_links(_alert("cap-x", _info())) == []
 

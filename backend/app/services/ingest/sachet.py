@@ -8,7 +8,9 @@ to the standard DRCH scenario taxonomy.
 from __future__ import annotations
 
 import logging
+from contextvars import ContextVar
 from datetime import datetime
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlparse
@@ -23,6 +25,35 @@ from app.services.ingest.base import Adapter
 
 logger = logging.getLogger("drch.ingest.sachet")
 _HTTP_CACHE: dict[str, tuple[str | None, str]] = {}
+_ACTIVE_HTTP_CLIENT: ContextVar[httpx.Client | None] = ContextVar("_ACTIVE_HTTP_CLIENT", default=None)
+
+
+def _is_html_document(text: str) -> bool:
+    """Return True when a SACHET feed endpoint responds with an HTML listing page."""
+    prefix = text.lstrip()[:64].lower()
+    return prefix.startswith(("<!doctype html", "<html"))
+
+
+class _SachetHtmlLinkParser(HTMLParser):
+    """Extract href targets from HTML anchor tags in SACHET listing pages."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.hrefs: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() != "a":
+            return
+        for name, value in attrs:
+            if name.lower() == "href" and value:
+                href = value.strip()
+                if href:
+                    self.hrefs.append(href)
+
+
+def _is_allowed_sachet_cap_url(link: str) -> bool:
+    parsed = urlparse(link)
+    return parsed.scheme == "https" and parsed.hostname == "sachet.ndma.gov.in"
 
 
 def _find_child(node: ET.Element, local_name: str) -> ET.Element | None:
@@ -287,8 +318,23 @@ class SachetAdapter(Adapter):
         """Fetch XML while honoring SACHET's required ETag/304 cache protocol."""
         cached = _HTTP_CACHE.get(url)
         headers = {"If-None-Match": cached[0]} if cached and cached[0] else {}
-        with httpx.Client(timeout=15.0, follow_redirects=False) as client:
-            response = client.get(url, headers=headers)
+        active_client = _ACTIVE_HTTP_CLIENT.get()
+        if active_client is not None:
+            try:
+                response = active_client.get(url, headers=headers)
+            except httpx.TransportError:
+                # Retry once on a fresh connection when SACHET resets a keep-alive or initial socket.
+                with httpx.Client(timeout=25.0, follow_redirects=False) as retry_client:
+                    response = retry_client.get(url, headers=headers)
+        else:
+            for attempt in range(2):
+                try:
+                    with httpx.Client(timeout=25.0, follow_redirects=False) as client:
+                        response = client.get(url, headers=headers)
+                    break
+                except httpx.TransportError:
+                    if attempt == 1:
+                        raise
         if response.status_code == 304:
             if not cached:
                 raise RuntimeError("SACHET returned 304 without a local cached response")
@@ -302,11 +348,30 @@ class SachetAdapter(Adapter):
 
     @staticmethod
     def _feed_links(xml_text: str) -> list[str]:
+        if _is_html_document(xml_text):
+            parser = _SachetHtmlLinkParser()
+            parser.feed(xml_text)
+            parser.close()
+            links: list[str] = []
+            for href in parser.hrefs:
+                parsed = urlparse(href)
+                path = parsed.path.lower()
+                is_cap_endpoint = path.endswith("/fetchxmlfile") or (
+                    path.endswith(".xml") and "/rss/" not in path
+                )
+                if not is_cap_endpoint:
+                    continue
+                if not _is_allowed_sachet_cap_url(href):
+                    logger.warning("Ignoring non-SACHET CAP link from HTML feed")
+                    continue
+                links.append(href)
+            return list(dict.fromkeys(links))
+
         root = ET.fromstring(xml_text)
         root_name = root.tag.split("}")[-1].lower()
         if root_name not in {"rss", "feed", "rdf"}:
             return []
-        links: list[str] = []
+        links = []
         for node in root.iter():
             if (node.tag.split("}")[-1].lower()) not in {"item", "entry"}:
                 continue
@@ -315,8 +380,7 @@ class SachetAdapter(Adapter):
                     continue
                 link = (child.attrib.get("href") or child.text or "").strip()
                 if link:
-                    parsed = urlparse(link)
-                    if parsed.scheme != "https" or parsed.hostname != "sachet.ndma.gov.in":
+                    if not _is_allowed_sachet_cap_url(link):
                         logger.warning("Ignoring non-SACHET CAP link from RSS feed")
                         continue
                     links.append(link)
@@ -333,54 +397,93 @@ class SachetAdapter(Adapter):
             return []
 
         parsed = urlparse(url)
-        if parsed.scheme == "file":
-            raw_path = parsed.path
-            if parsed.netloc:
-                raw_path = f"//{parsed.netloc}{raw_path}"
-            path_str = url2pathname(unquote(raw_path))
-            file_path = Path(path_str)
-            if not file_path.is_file():
-                # On Windows, url2pathname('/C:/...') might retain leading slash or backslash
-                stripped = Path(unquote(parsed.path).lstrip("\\/"))
-                if stripped.is_file():
-                    file_path = stripped
-            if not file_path.is_file():
-                raise FileNotFoundError(f"Fixture feed file not found: {url} (resolved to {file_path})")
-            xml_text = file_path.read_text(encoding="utf-8")
-        elif not parsed.scheme:
-            file_path = Path(url)
-            if not file_path.is_file():
-                raise FileNotFoundError(f"Fixture feed file not found: {url}")
-            xml_text = file_path.read_text(encoding="utf-8")
-        else:
-            xml_text = self._get_http_text(url)
+        token = None
+        client: httpx.Client | None = None
+        try:
+            if parsed.scheme == "file":
+                raw_path = parsed.path
+                if parsed.netloc:
+                    raw_path = f"//{parsed.netloc}{raw_path}"
+                path_str = url2pathname(unquote(raw_path))
+                file_path = Path(path_str)
+                if not file_path.is_file():
+                    # On Windows, url2pathname('/C:/...') might retain leading slash or backslash
+                    stripped = Path(unquote(parsed.path).lstrip("\\/"))
+                    if stripped.is_file():
+                        file_path = stripped
+                if not file_path.is_file():
+                    raise FileNotFoundError(f"Fixture feed file not found: {url} (resolved to {file_path})")
+                xml_text = file_path.read_text(encoding="utf-8")
+            elif not parsed.scheme:
+                file_path = Path(url)
+                if not file_path.is_file():
+                    raise FileNotFoundError(f"Fixture feed file not found: {url}")
+                xml_text = file_path.read_text(encoding="utf-8")
+            else:
+                client = httpx.Client(timeout=25.0, follow_redirects=False)
+                token = _ACTIVE_HTTP_CLIENT.set(client)
+                xml_text = self._get_http_text(url)
 
-        alerts = parse_cap_xml(xml_text, source_name=self.name)
-        if alerts:
-            return alerts
-        links = self._feed_links(xml_text)
-        fetched: list[dict[str, Any]] = []
-        malformed_records = 0
-        for link in links:
-            try:
-                fetched.extend(parse_cap_xml(self._get_http_text(link), source_name=self.name))
-            except ET.ParseError as exc:
-                malformed_records += 1
-                line, column = getattr(exc, "position", (None, None))
+            if _is_html_document(xml_text):
+                alerts = []
+            else:
+                alerts = parse_cap_xml(xml_text, source_name=self.name)
+                if alerts:
+                    return alerts
+            links = self._feed_links(xml_text)
+            fetched: list[dict[str, Any]] = []
+            malformed_records = 0
+            failed_fetches = 0
+            last_http_error: httpx.HTTPError | None = None
+            for link in links:
                 identifier = next(
                     (value for key, value in parse_qsl(urlparse(link).query)
                      if key.casefold() == "identifier"),
                     "unknown",
                 )
-                safe_identifier = "".join(char for char in identifier if char.isalnum() or char in "._-")[:80] or "unknown"
-                logger.warning(
-                    "Skipping malformed SACHET CAP record identifier=%s line=%s column=%s",
-                    safe_identifier, line, column,
+                safe_identifier = (
+                    "".join(char for char in identifier if char.isalnum() or char in "._-")[:80]
+                    or "unknown"
                 )
-        if malformed_records:
-            self.partial_failure = True
-            self.partial_failure_message = (
-                f"Skipped {malformed_records} malformed CAP record(s); "
-                f"retained {len(fetched)} valid alert(s)."
-            )
-        return fetched
+                try:
+                    fetched.extend(parse_cap_xml(self._get_http_text(link), source_name=self.name))
+                except ET.ParseError as exc:
+                    malformed_records += 1
+                    line, column = getattr(exc, "position", (None, None))
+                    logger.warning(
+                        "Skipping malformed SACHET CAP record identifier=%s line=%s column=%s",
+                        safe_identifier, line, column,
+                    )
+                except httpx.HTTPError as exc:
+                    failed_fetches += 1
+                    last_http_error = exc
+                    logger.warning(
+                        "Skipping unreachable SACHET CAP record identifier=%s (%s)",
+                        safe_identifier, type(exc).__name__,
+                    )
+            if links and failed_fetches == len(links) and not fetched and not malformed_records:
+                assert last_http_error is not None
+                raise last_http_error
+            if malformed_records or failed_fetches:
+                self.partial_failure = True
+                if malformed_records and not failed_fetches:
+                    self.partial_failure_message = (
+                        f"Skipped {malformed_records} malformed CAP record(s); "
+                        f"retained {len(fetched)} valid alert(s)."
+                    )
+                else:
+                    parts: list[str] = []
+                    if malformed_records:
+                        parts.append(f"{malformed_records} malformed CAP record(s)")
+                    if failed_fetches:
+                        parts.append(f"{failed_fetches} unreachable CAP record(s)")
+                    self.partial_failure_message = (
+                        f"Skipped {' and '.join(parts)}; "
+                        f"retained {len(fetched)} valid alert(s)."
+                    )
+            return fetched
+        finally:
+            if token is not None:
+                _ACTIVE_HTTP_CLIENT.reset(token)
+            if client is not None:
+                client.close()

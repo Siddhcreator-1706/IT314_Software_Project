@@ -235,3 +235,49 @@ def argparse_dummy():
     class Dummy:
         pass
     return Dummy()
+
+
+def test_ingestion_run_lock_uses_transaction_lock_without_early_commit(monkeypatch):
+    """Advisory lock must stay in one uncommitted transaction so PgBouncer never switches sessions."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from app.services.ingestion import _ingestion_run_lock
+
+    events: list[tuple] = []
+
+    class FakeConn:
+        def execute(self, sql_query, params=()):
+            events.append(("execute", sql_query.strip(), params))
+            return SimpleNamespace(fetchone=lambda: {"ok": True})
+
+        def commit(self):
+            events.append(("commit",))
+
+        def rollback(self):
+            events.append(("rollback",))
+
+        def close(self):
+            events.append(("close",))
+
+    class FakePool:
+        @contextmanager
+        def connection(self, timeout=10.0):
+            events.append(("acquire_conn", timeout))
+            yield FakeConn()
+            events.append(("release_conn",))
+
+    monkeypatch.setattr("app.services.ingestion.db.get_pool", lambda: FakePool())
+    settings = SimpleNamespace(database_url="postgresql://user:pass@ep-pooler.example/db")
+
+    with _ingestion_run_lock(settings) as locked:
+        assert locked is True
+        # No commit before yielding: transaction stays open on the PgBouncer backend session.
+        assert ("commit",) not in events
+        assert ("rollback",) not in events
+
+    assert events[0][0] == "acquire_conn"
+    assert events[1][0] == "execute"
+    assert "pg_try_advisory_xact_lock" in events[1][1]
+    assert events[2] == ("rollback",)
+    assert events[3] == ("release_conn",)

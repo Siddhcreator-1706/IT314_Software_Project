@@ -93,14 +93,17 @@ export default function IngestionHealthPage() {
                   </dd>
                 </div>
               </dl>
-              {source.last_error_at && (
-                <div className="mt-4 rounded-md border border-critical/30 bg-critical/5 p-3 text-xs">
-                  <p className="font-semibold text-critical">
-                    Most recent failure or partial run · {source.last_error_status ?? "Unknown"} · {new Date(source.last_error_at).toLocaleString()}
-                  </p>
-                  <p className="mt-1 break-words text-foreground">{source.last_error || "No error detail was recorded."}</p>
-                </div>
-              )}
+              {source.last_error_at && (source.status === "FAILED" || source.status === "PARTIAL" || source.failures_24h > 0 || source.partials_24h > 0) && (() => {
+                const isActiveError = source.status === "FAILED" || source.status === "PARTIAL";
+                return (
+                  <div className={`mt-4 rounded-md border p-3 text-xs ${isActiveError ? "border-critical/30 bg-critical/5" : "border-border bg-surface"}`}>
+                    <p className={`font-semibold ${isActiveError ? "text-critical" : "text-muted"}`}>
+                      {isActiveError ? "Most recent failure or partial run" : "Resolved issue in last 24h"} · {source.last_error_status ?? "Unknown"} · {new Date(source.last_error_at).toLocaleString()}
+                    </p>
+                    <p className="mt-1 break-words text-foreground">{source.last_error || "No error detail was recorded."}</p>
+                  </div>
+                );
+              })()}
             </Card>
           ))}
         </div>
