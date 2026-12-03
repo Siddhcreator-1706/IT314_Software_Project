@@ -171,6 +171,21 @@ export default function AccountPage() {
                 ; the link goes to {profile.email}.
               </div>
             )}
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900">Donations &amp; Receipts</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  View your past relief contributions and official receipts.
+                </p>
+              </div>
+              <Link
+                href="/my-donations"
+                className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+              >
+                My Donations &amp; Receipts →
+              </Link>
+            </div>
+
             {profile.has_password && (
             <form onSubmit={onChangePassword} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
               <h2 className="text-xl font-bold text-slate-900">Change password</h2>
