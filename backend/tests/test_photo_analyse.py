@@ -198,9 +198,9 @@ def _attach_evidence(sql, incident_id, uploader_id, *, scan_state: str, content:
 
     evidence_id = uuid4()
     sql.execute(
-        """INSERT INTO evidence_files (evidence_id, incident_id, uploaded_by, file_name, mime_type, size_bytes, sha256, scan_state)
-           VALUES (%s, %s, %s, %s, 'image/jpeg', %s, %s, %s)""",
-        (evidence_id, incident_id, uploader_id, file_name, len(content), sha256(content).hexdigest(), scan_state),
+        """INSERT INTO evidence_files (evidence_id, incident_id, uploaded_by, file_name, mime_type, size_bytes, storage_key, sha256, scan_state)
+           VALUES (%s, %s, %s, %s, 'image/jpeg', %s, %s, %s, %s)""",
+        (evidence_id, incident_id, uploader_id, file_name, len(content), f"test/{evidence_id}", sha256(content).hexdigest(), scan_state),
     )
     sql.execute("INSERT INTO evidence_blobs (evidence_id, content) VALUES (%s, %s)", (evidence_id, content))
     return evidence_id
