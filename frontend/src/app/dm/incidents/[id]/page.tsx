@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useState } from "react";
 
 import { PriorityBadge, ScenarioText, StatusBadge } from "@/components/badges";
 import { Badge, Button, Card, ErrorState, KeyValue, LoadingRows, Notice } from "@/components/ui";
-import { useQuery } from "@/lib/api";
+import { api, useQuery } from "@/lib/api";
 import { formatDateTime, formatNumber, label } from "@/lib/format";
 
-import { AiPanel } from "./ai-panel";
+import { AiPanel, PhotoAnalysisResultCard, formatPhotoAnalysisError, type PhotoAnalyseResult } from "./ai-panel";
 import { ClassificationPanel } from "./classification-panel";
 import { DecisionPanel } from "./decision-panel";
 import { DispatchPanel, MessagesPanel } from "./dispatch-panel";
@@ -136,36 +137,7 @@ export default function IncidentPage() {
             </Card>
           </div>
 
-          <Card title="Evidence" subtitle="Files are never shown here before moderation approves them.">
-            {i.evidence.length === 0 ? (
-              <p className="text-sm text-muted">No evidence uploaded.</p>
-            ) : (
-              <ul className="divide-y divide-border text-sm">
-                {i.evidence.map((e) => (
-                  <li key={e.evidence_id} className="flex flex-wrap items-center gap-2 py-2">
-                    <span className="min-w-0 flex-1 truncate">{e.file_name}</span>
-                    <span className="text-xs text-muted">{e.mime_type} · {Math.ceil(e.size_bytes / 1024)} KB</span>
-                    <Badge tone={e.scan_state === "CLEAN" ? "low" : e.scan_state === "QUARANTINED" ? "critical" : "medium"}>
-                      {moderationLabel[e.scan_state] ?? e.scan_state}
-                    </Badge>
-                    {e.scan_state === "CLEAN" && (
-                      // Opened on request only, never loaded automatically: each view is audited.
-                      <a
-                        href={`/api/dm/incidents/${i.incident_id}/evidence/${e.evidence_id}/content`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-medium text-info hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-                        aria-label={`View photo ${e.file_name}`}
-                      >
-                        View photo
-                      </a>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="mt-3 text-xs text-muted">Approved photos open in a new tab; each view is recorded in the audit log.</p>
-          </Card>
+          <EvidenceCard incident={i} />
 
           <DispatchPanel incident={i} reload={reload} />
           <MessagesPanel incident={i} reload={reload} />
@@ -214,6 +186,99 @@ export default function IncidentPage() {
         </div>
       </div>
     </>
+  );
+}
+
+function EvidenceCard({ incident }: { incident: IncidentDetail }) {
+  const [analyzingId, setAnalyzingId] = useState<string | null>(null);
+  const [results, setResults] = useState<Record<string, PhotoAnalyseResult>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  async function analyseEvidence(evidenceId: string) {
+    if (analyzingId) return;
+    setAnalyzingId(evidenceId);
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next[evidenceId];
+      return next;
+    });
+    try {
+      const res = await api<PhotoAnalyseResult>(`incidents/${incident.incident_id}/evidence/${evidenceId}/analyse`, {
+        method: "POST",
+      });
+      setResults((prev) => ({ ...prev, [evidenceId]: res }));
+    } catch (err: unknown) {
+      setErrors((prev) => ({ ...prev, [evidenceId]: formatPhotoAnalysisError(err) }));
+    } finally {
+      setAnalyzingId(null);
+    }
+  }
+
+  function clearEvidenceAnalysis(evidenceId: string) {
+    setResults((prev) => {
+      const next = { ...prev };
+      delete next[evidenceId];
+      return next;
+    });
+  }
+
+  return (
+    <Card title="Evidence" subtitle="Files are never shown here before moderation approves them.">
+      {incident.evidence.length === 0 ? (
+        <p className="text-sm text-muted">No evidence uploaded.</p>
+      ) : (
+        <ul className="divide-y divide-border text-sm">
+          {incident.evidence.map((e) => (
+            <li key={e.evidence_id} className="py-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1 truncate">{e.file_name}</span>
+                <span className="text-xs text-muted">{e.mime_type} · {Math.ceil(e.size_bytes / 1024)} KB</span>
+                <Badge tone={e.scan_state === "CLEAN" ? "low" : e.scan_state === "QUARANTINED" ? "critical" : "medium"}>
+                  {moderationLabel[e.scan_state] ?? e.scan_state}
+                </Badge>
+                {e.scan_state === "CLEAN" && (
+                  <>
+                    {/* Opened on request only, never loaded automatically: each view is audited. */}
+                    <a
+                      href={`/api/dm/incidents/${incident.incident_id}/evidence/${e.evidence_id}/content`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs font-medium text-info hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                      aria-label={`View photo ${e.file_name}`}
+                    >
+                      View photo
+                    </a>
+                    {incident.status !== "CLOSED" && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => analyseEvidence(e.evidence_id)}
+                        busy={analyzingId === e.evidence_id}
+                        disabled={analyzingId !== null && analyzingId !== e.evidence_id}
+                      >
+                        Analyse
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+              {errors[e.evidence_id] && (
+                <div className="mt-2" role="alert">
+                  <Notice tone="medium">{errors[e.evidence_id]}</Notice>
+                </div>
+              )}
+              {results[e.evidence_id] && (
+                <PhotoAnalysisResultCard
+                  result={results[e.evidence_id]}
+                  actions={<Button size="sm" variant="ghost" onClick={() => clearEvidenceAnalysis(e.evidence_id)}>Dismiss</Button>}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 text-xs text-muted">Approved photos open in a new tab; each view is recorded in the audit log.</p>
+    </Card>
   );
 }
 

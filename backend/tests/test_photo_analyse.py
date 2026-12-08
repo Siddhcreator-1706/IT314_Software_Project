@@ -172,3 +172,67 @@ def test_analytics_reports_decisions_by_scenario_and_confidence_band(client, sta
     body = resp.json()
     assert isinstance(body["ai_by_decision"], list)
     assert "confidence_bands" in body["definitions"]
+
+
+def test_model_retries_once_on_transient_transport_error(client, make, staff_user, image_service):
+    import httpx
+
+    ok_resp = AsyncMock()
+    ok_resp.status_code = 200
+    ok_resp.json = lambda: {"prediction": "flood", "confidence": 0.88, "needs_review": False, "top3": []}
+
+    http = AsyncMock()
+    http.post.side_effect = [httpx.ConnectTimeout("waking up"), ok_resp]
+    with patch("app.routers.dm.ai.httpx.AsyncClient") as mock_client:
+        mock_client.return_value.__aenter__.return_value = http
+        resp = _upload(client, staff_user, make.incident(), body=PNG, content_type="image/png")
+
+    assert resp.status_code == 200, resp.text
+    assert http.post.await_count == 2
+    assert resp.json()["suggested_scenario"] == "urban_flooding"
+
+
+def _attach_evidence(sql, incident_id, uploader_id, *, scan_state: str, content: bytes = JPEG, file_name: str = "evidence.jpg"):
+    from hashlib import sha256
+    from uuid import uuid4
+
+    evidence_id = uuid4()
+    sql.execute(
+        """INSERT INTO evidence_files (evidence_id, incident_id, uploaded_by, file_name, mime_type, size_bytes, sha256, scan_state)
+           VALUES (%s, %s, %s, %s, 'image/jpeg', %s, %s, %s)""",
+        (evidence_id, incident_id, uploader_id, file_name, len(content), sha256(content).hexdigest(), scan_state),
+    )
+    sql.execute("INSERT INTO evidence_blobs (evidence_id, content) VALUES (%s, %s)", (evidence_id, content))
+    return evidence_id
+
+
+def test_evidence_analyse_requires_moderator_approved_photo(client, make, sql, staff_user, citizen_user, image_service):
+    incident = make.incident()
+    for state in ("PENDING", "QUARANTINED", "REJECTED"):
+        eid = _attach_evidence(sql, incident["incident_id"], citizen_user["user_id"], scan_state=state)
+        resp = client.post(f"{BASE}/incidents/{incident['incident_id']}/evidence/{eid}/analyse", headers=staff_user["headers"])
+        assert resp.status_code == 404
+
+
+def test_evidence_analyse_runs_on_approved_photo_without_changing_incident(client, make, sql, staff_user, citizen_user, image_service):
+    incident = make.incident()
+    eid = _attach_evidence(sql, incident["incident_id"], citizen_user["user_id"], scan_state="CLEAN", file_name="flood.jpg")
+    before = sql.execute("SELECT status, verified_priority, version FROM incidents WHERE incident_id = %s", (incident["incident_id"],)).fetchone()
+    patcher, http = _model_replies({"prediction": "flood", "confidence": 0.92, "needs_review": False, "top3": []})
+    try:
+        resp = client.post(f"{BASE}/incidents/{incident['incident_id']}/evidence/{eid}/analyse", headers=staff_user["headers"])
+    finally:
+        patcher.stop()
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["suggested_scenario"] == "urban_flooding"
+    assert body["filename"] == "flood.jpg"
+    assert http.post.call_args.kwargs["files"]["file"][0] == "flood.jpg"
+
+    after = sql.execute("SELECT status, verified_priority, version FROM incidents WHERE incident_id = %s", (incident["incident_id"],)).fetchone()
+    assert after == before
+    audit = sql.execute(
+        "SELECT after_state FROM audit_logs WHERE entity_id = %s AND action = 'AI_PHOTO_ANALYSED'",
+        (incident["incident_id"],),
+    ).fetchone()
+    assert audit is not None and audit["after_state"]["evidence_id"] == str(eid)

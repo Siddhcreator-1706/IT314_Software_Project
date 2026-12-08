@@ -1,7 +1,6 @@
 "use client";
 
-import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { AiBadge, PriorityBadge } from "@/components/badges";
 import { useAction } from "@/components/use-action";
@@ -232,7 +231,7 @@ function DecisionDialog({ rec, incident, onClose, onDone }: { rec: Rec; incident
   );
 }
 
-type PhotoAnalyseResult = {
+export type PhotoAnalyseResult = {
   filename: string;
   prediction: string;
   suggested_scenario: string | null;
@@ -243,28 +242,112 @@ type PhotoAnalyseResult = {
   advisory_notice: string;
 };
 
+export function formatPhotoAnalysisError(err: unknown): string {
+  if (err instanceof ApiError && err.code === "AI_PHOTO_UNAVAILABLE") {
+    return "Photo analysis model is currently unavailable.";
+  }
+  return err instanceof Error ? err.message : "Failed to analyse photo.";
+}
+
+export function PhotoAnalysisResultCard({ result, actions }: { result: PhotoAnalyseResult; actions?: ReactNode }) {
+  return (
+    <div role="status" className="mt-3 rounded-lg border border-ai/30 bg-ai-soft/30 p-3 text-xs space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-semibold text-foreground">
+          {result.no_disaster_detected
+            ? "No disaster detected in this photo"
+            : `Detected: ${result.suggested_scenario ? scenarioLabel[result.suggested_scenario] ?? label(result.prediction) : label(result.prediction)}`}
+        </span>
+        <span className="font-mono font-bold text-info">
+          {Math.round(result.confidence * 100)}% confidence
+        </span>
+      </div>
+      {result.is_out_of_scope && (
+        <p className="text-amber-700">This disaster type is not one of the three supported scenarios. Verify manually.</p>
+      )}
+      {result.needs_review && (
+        <p className="text-amber-700">Confidence below threshold — human review advised.</p>
+      )}
+      <p className="text-[11px] text-muted">{result.advisory_notice}</p>
+      {actions && <div className="flex justify-end gap-2 pt-1">{actions}</div>}
+    </div>
+  );
+}
+
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 
+function resolvePhotoMimeType(f: File): string | null {
+  const normalized = f.type.trim().toLowerCase();
+  if (normalized === "image/jpg" || normalized === "image/pjpeg") return "image/jpeg";
+  if (PHOTO_TYPES.includes(normalized)) return normalized;
+  if (!normalized) {
+    const ext = f.name.split(".").pop()?.toLowerCase();
+    if (ext === "jpg" || ext === "jpeg") return "image/jpeg";
+    if (ext === "png") return "image/png";
+    if (ext === "webp") return "image/webp";
+  }
+  return null;
+}
+
+function PhotoPreviewCanvas({ file }: { file: File }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let bitmap: ImageBitmap | null = null;
+    createImageBitmap(file)
+      .then((decoded) => {
+        bitmap = decoded;
+        const ctx = canvasRef.current?.getContext("2d");
+        if (cancelled || !ctx) return;
+        const size = 64;
+        const scale = Math.max(size / decoded.width, size / decoded.height);
+        const w = decoded.width * scale;
+        const h = decoded.height * scale;
+        ctx.clearRect(0, 0, size, size);
+        ctx.drawImage(decoded, (size - w) / 2, (size - h) / 2, w, h);
+      })
+      .catch(() => {
+        // Browser could not decode preview; backend still validates the uploaded bytes.
+      });
+    return () => {
+      cancelled = true;
+      bitmap?.close();
+    };
+  }, [file]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={64}
+      height={64}
+      role="img"
+      aria-label="Selected photo"
+      className="h-16 w-16 shrink-0 rounded border border-border bg-surface"
+    />
+  );
+}
+
 function PhotoAnalyseSection({ incidentId }: { incidentId: string }) {
+  const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [mimeType, setMimeType] = useState<string>("image/jpeg");
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState<PhotoAnalyseResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Release the preview object URL when the panel goes away.
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
-
-  // Safe preview URL strictly validated against the blob: scheme to prevent DOM XSS
-  const safePreview = typeof preview === "string" && preview.startsWith("blob:") ? preview : null;
+  const openPicker = () => {
+    if (!analyzing) inputRef.current?.click();
+  };
 
   const onSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
-    e.target.value = ""; // allow choosing the same file again after a rejection
-    if (!f) return;
+    e.target.value = ""; // allow choosing the same file again after a rejection or error
+    if (!f || analyzing) return;
     setResult(null);
-    if (!PHOTO_TYPES.includes(f.type)) {
+    const resolvedType = resolvePhotoMimeType(f);
+    if (!resolvedType) {
       setError("Choose a JPEG, PNG or WebP photo.");
       return;
     }
@@ -273,37 +356,34 @@ function PhotoAnalyseSection({ incidentId }: { incidentId: string }) {
       return;
     }
     setError(null);
+    setMimeType(resolvedType);
     setFile(f);
-    setPreview(URL.createObjectURL(f));
   };
 
   const clear = () => {
+    if (analyzing) return;
     setFile(null);
-    setPreview(null);
     setResult(null);
     setError(null);
+    if (inputRef.current) inputRef.current.value = "";
   };
 
   const analyze = async () => {
-    if (!file) return;
+    if (!file || analyzing) return;
     setAnalyzing(true);
     setError(null);
     try {
       const res = await api<PhotoAnalyseResult>(`incidents/${incidentId}/photo-analyse`, {
         method: "POST",
         headers: {
-          "content-type": file.type || "image/jpeg",
+          "content-type": mimeType,
           "x-filename": encodeURIComponent(file.name), // header values must be ASCII; the server decodes it
         },
         body: file,
       });
       setResult(res);
     } catch (err: unknown) {
-      if (err instanceof ApiError && err.code === "AI_PHOTO_UNAVAILABLE") {
-        setError("Photo analysis model is currently unavailable.");
-      } else {
-        setError(err instanceof Error ? err.message : "Failed to analyse photo.");
-      }
+      setError(formatPhotoAnalysisError(err));
     } finally {
       setAnalyzing(false);
     }
@@ -318,32 +398,41 @@ function PhotoAnalyseSection({ incidentId }: { incidentId: string }) {
         <span className="text-[11px] text-muted italic">Never stored as verification</span>
       </div>
 
-      {!result && !preview && (
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={onSelect}
+        disabled={analyzing}
+        className="sr-only"
+      />
+
+      {!result && !file && (
         <div className="mt-2">
-          <label className="flex cursor-pointer items-center justify-center rounded-lg border-2 border-dashed border-border p-3 text-center text-xs hover:border-info focus-within:ring-2 focus-within:ring-info">
+          <button
+            type="button"
+            onClick={openPicker}
+            disabled={analyzing}
+            className="flex w-full cursor-pointer items-center justify-center rounded-lg border-2 border-dashed border-border p-3 text-center text-xs hover:border-info focus-visible:ring-2 focus-visible:ring-info"
+          >
             <span className="text-muted">Choose a disaster scene photo (JPG/PNG/WebP, max 10MB)</span>
-            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={onSelect} className="sr-only" />
-          </label>
+          </button>
         </div>
       )}
 
-      {safePreview && !result && (
+      {file && !result && (
         <div className="mt-3 space-y-2">
-          <div className="flex items-center gap-3">
-            <Image
-              src={safePreview}
-              alt="Selected photo"
-              width={64}
-              height={64}
-              unoptimized
-              className="h-16 w-16 rounded object-cover border border-border"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <PhotoPreviewCanvas file={file} />
             <div className="min-w-0 flex-1 text-xs">
               <p className="truncate font-medium">{file?.name}</p>
               <p className="text-muted">{file ? Math.round(file.size / 1024) : 0} KB</p>
             </div>
-            <Button size="sm" variant="ghost" onClick={clear} disabled={analyzing}>Cancel</Button>
-            <Button size="sm" variant="primary" onClick={analyze} busy={analyzing}>Analyse</Button>
+            <div className="flex items-center gap-1.5">
+              <Button size="sm" variant="ghost" onClick={openPicker} disabled={analyzing}>Change</Button>
+              <Button size="sm" variant="ghost" onClick={clear} disabled={analyzing}>Cancel</Button>
+              <Button size="sm" variant="primary" onClick={analyze} busy={analyzing}>Analyse</Button>
+            </div>
           </div>
         </div>
       )}
@@ -355,28 +444,15 @@ function PhotoAnalyseSection({ incidentId }: { incidentId: string }) {
       )}
 
       {result && (
-        <div role="status" className="mt-3 rounded-lg border border-ai/30 bg-ai-soft/30 p-3 text-xs space-y-1.5">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold text-foreground">
-              {result.no_disaster_detected
-                ? "No disaster detected in this photo"
-                : `Detected: ${result.suggested_scenario ? scenarioLabel[result.suggested_scenario] ?? label(result.prediction) : label(result.prediction)}`}
-            </span>
-            <span className="font-mono font-bold text-info">
-              {Math.round(result.confidence * 100)}% confidence
-            </span>
-          </div>
-          {result.is_out_of_scope && (
-            <p className="text-amber-700">This disaster type is not one of the three supported scenarios. Verify manually.</p>
-          )}
-          {result.needs_review && (
-            <p className="text-amber-700">Confidence below threshold — human review advised.</p>
-          )}
-          <p className="text-[11px] text-muted">{result.advisory_notice}</p>
-          <div className="pt-1 text-right">
-            <Button size="sm" variant="secondary" onClick={clear}>Analyse another</Button>
-          </div>
-        </div>
+        <PhotoAnalysisResultCard
+          result={result}
+          actions={
+            <>
+              <Button size="sm" variant="ghost" onClick={clear}>Clear</Button>
+              <Button size="sm" variant="secondary" onClick={openPicker}>Analyse another</Button>
+            </>
+          }
+        />
       )}
     </div>
   );

@@ -3,7 +3,7 @@
 import os
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, Request
@@ -313,7 +313,43 @@ def _load_open_incident(incident_id: uuid.UUID) -> None:
         ensure_open(row)
 
 
-def _record_photo_analysis(principal, incident_id: uuid.UUID, filename: str, prediction: str, mapped, confidence: float) -> None:
+def _load_approved_evidence_photo(incident_id: uuid.UUID, evidence_id: uuid.UUID) -> tuple[str, bytes]:
+    with db.transaction() as conn:
+        inc = conn.execute("SELECT * FROM incidents WHERE incident_id = %s", (incident_id,)).fetchone()
+        if inc is None:
+            raise not_found("Incident")
+        ensure_open(inc)
+        row = conn.execute(
+            """
+            SELECT e.file_name, b.content
+            FROM evidence_files e JOIN evidence_blobs b ON b.evidence_id = e.evidence_id
+            WHERE e.evidence_id = %s AND e.incident_id = %s AND e.scan_state = 'CLEAN'
+            """,
+            (evidence_id, incident_id),
+        ).fetchone()
+        if row is None:
+            raise not_found("Evidence")
+        return str(row["file_name"] or "photo"), bytes(row["content"])
+
+
+def _record_photo_analysis(
+    principal,
+    incident_id: uuid.UUID,
+    filename: str,
+    prediction: str,
+    mapped,
+    confidence: float,
+    *,
+    evidence_id: uuid.UUID | None = None,
+) -> None:
+    after: dict[str, Any] = {
+        "filename": filename,
+        "prediction": prediction,
+        "suggested_scenario": mapped,
+        "confidence": confidence,
+    }
+    if evidence_id is not None:
+        after["evidence_id"] = str(evidence_id)
     with db.transaction() as conn:
         audit.record(
             conn,
@@ -323,25 +359,20 @@ def _record_photo_analysis(principal, incident_id: uuid.UUID, filename: str, pre
             entity_id=incident_id,
             result="SUCCESS",
             rationale=f"Photo analysed: {prediction} ({confidence:.2f})",
-            after={"filename": filename, "prediction": prediction, "suggested_scenario": mapped, "confidence": confidence},
+            after=after,
             ip=principal.ip,
         )
 
 
-@router.post("/incidents/{incident_id}/photo-analyse")
-async def analyze_incident_photo(incident_id: uuid.UUID, request: Request, principal: DMUser):
-    """Advisory only: classify an uploaded scene photo. Nothing is stored on the incident and nothing is verified."""
-    declared_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
-    if declared_type not in _ALLOWED_IMAGE_TYPES:
-        raise ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Send the photo as the request body with a JPEG, PNG or WebP content type.")
-    await run_in_threadpool(_load_open_incident, incident_id)
-
-    content = await read_capped_body(request, _MAX_IMAGE_BYTES)
-    image_type = sniff_image_type(content)
-    if image_type is None:
-        raise ApiError(415, "INVALID_IMAGE", "The file is not a JPEG, PNG or WebP image.")
-    filename = safe_filename(request.headers.get("x-filename"))
-
+async def _analyse_photo_bytes(
+    principal,
+    incident_id: uuid.UUID,
+    filename: str,
+    content: bytes,
+    image_type: str,
+    *,
+    evidence_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
     prediction: str | None = None
     confidence = 0.0
     needs_review = False
@@ -349,8 +380,16 @@ async def analyze_incident_photo(incident_id: uuid.UUID, request: Request, princ
     ai_image_url = os.getenv("AI_IMAGE_SERVICE_URL")
     if ai_image_url:
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.post(f"{ai_image_url.rstrip('/')}/predict", files={"file": (filename, content, image_type)})
+            predict_url = f"{ai_image_url.rstrip('/')}/predict"
+            files = {"file": (filename, content, image_type)}
+            async with httpx.AsyncClient(timeout=45.0) as client:
+                for attempt in range(2):
+                    try:
+                        resp = await client.post(predict_url, files=files)
+                        break
+                    except httpx.TransportError:
+                        if attempt == 1:
+                            raise
             if resp.status_code == 200:
                 data = resp.json()
                 raw_prediction = data.get("prediction")
@@ -367,7 +406,16 @@ async def analyze_incident_photo(incident_id: uuid.UUID, request: Request, princ
 
     key = prediction.strip().lower()
     mapped_scenario = _IMAGE_CLASS_MAPPING.get(key)
-    await run_in_threadpool(_record_photo_analysis, principal, incident_id, filename, prediction, mapped_scenario, confidence)
+    await run_in_threadpool(
+        _record_photo_analysis,
+        principal,
+        incident_id,
+        filename,
+        prediction,
+        mapped_scenario,
+        confidence,
+        evidence_id=evidence_id,
+    )
 
     return {
         "status": "ANALYZED",
@@ -381,3 +429,32 @@ async def analyze_incident_photo(incident_id: uuid.UUID, request: Request, princ
         "top3": top3,
         "advisory_notice": "Advisory suggestion only. It is not stored as incident verification; a dispatcher decides.",
     }
+
+
+@router.post("/incidents/{incident_id}/photo-analyse")
+async def analyze_incident_photo(incident_id: uuid.UUID, request: Request, principal: DMUser):
+    """Advisory only: classify an uploaded scene photo. Nothing is stored on the incident and nothing is verified."""
+    declared_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if declared_type not in _ALLOWED_IMAGE_TYPES:
+        raise ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Send the photo as the request body with a JPEG, PNG or WebP content type.")
+    await run_in_threadpool(_load_open_incident, incident_id)
+
+    content = await read_capped_body(request, _MAX_IMAGE_BYTES)
+    image_type = sniff_image_type(content)
+    if image_type is None:
+        raise ApiError(415, "INVALID_IMAGE", "The file is not a JPEG, PNG or WebP image.")
+    filename = safe_filename(request.headers.get("x-filename"))
+    return await _analyse_photo_bytes(principal, incident_id, filename, content, image_type)
+
+
+@router.post("/incidents/{incident_id}/evidence/{evidence_id}/analyse")
+async def analyze_approved_evidence_photo(incident_id: uuid.UUID, evidence_id: uuid.UUID, principal: DMUser):
+    """Advisory only: classify a moderator-approved evidence photo already attached to this incident."""
+    raw_name, content = await run_in_threadpool(_load_approved_evidence_photo, incident_id, evidence_id)
+    image_type = sniff_image_type(content)
+    if image_type is None:
+        raise ApiError(415, "INVALID_IMAGE", "The stored file is not a JPEG, PNG or WebP image.")
+    filename = safe_filename(raw_name)
+    return await _analyse_photo_bytes(
+        principal, incident_id, filename, content, image_type, evidence_id=evidence_id
+    )
