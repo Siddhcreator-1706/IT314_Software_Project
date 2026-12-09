@@ -51,7 +51,10 @@ def ingestion_health(user: DMUser) -> dict[str, Any]:
                 FROM ingest_runs GROUP BY source
             ), last_error AS (
                 SELECT DISTINCT ON (source) source, status, error_message, started_at
-                FROM ingest_runs WHERE status IN ('FAILED', 'PARTIAL') ORDER BY source, started_at DESC
+                FROM ingest_runs
+                WHERE status IN ('FAILED', 'PARTIAL')
+                  AND started_at >= now() - interval '24 hours'
+                ORDER BY source, started_at DESC
             )
             SELECT l.source, l.status, l.items_fetched, l.items_stored, l.started_at, l.finished_at,
                    r.runs_24h, r.successes_24h, r.partials_24h, r.failures_24h,

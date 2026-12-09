@@ -347,13 +347,21 @@ export default function DonatePage() {
       )}
 
       <main className="mx-auto max-w-5xl px-4 pt-8 sm:px-6">
-        <div className="mb-8">
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-            Relief & Response Donations
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Support targeted disaster management campaigns in Gujarat. 100% of verified contributions fund emergency operations and relief logistics.
-          </p>
+        <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+              Relief & Response Donations
+            </h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Support targeted disaster management campaigns in Gujarat. 100% of verified contributions fund emergency operations and relief logistics.
+            </p>
+          </div>
+          <Link
+            href="/my-donations"
+            className="inline-flex min-h-[40px] items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+          >
+            My Donations &amp; Receipts →
+          </Link>
         </div>
 
         {loading && (

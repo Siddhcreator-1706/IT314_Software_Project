@@ -366,3 +366,33 @@ def test_hazard_match_ignores_indic_words_that_only_start_like_hazards():
     assert not signals.mentions_hazard("रानी बाग में शेरों के आगमन का रास्ता")
     assert not signals.mentions_hazard("આગામી દિવસોમાં ઠંડી")
     assert not signals.mentions_hazard("પૂરતું પાણી")
+
+
+def test_bluesky_adapter_retries_once_on_transient_connect_timeout(monkeypatch):
+    import json
+    from datetime import UTC, datetime
+
+    import httpx
+
+    from app.services.ingest import bluesky
+
+    post = {
+        "uri": "at://did:plc:abc/app.bsky.feed.post/2",
+        "record": {"text": "Flooding in Surat", "createdAt": datetime.now(UTC).isoformat()},
+    }
+    first_query_attempts = 0
+
+    def handler(request):
+        nonlocal first_query_attempts
+        if request.url.params.get("q") == "gujarat":
+            first_query_attempts += 1
+            if first_query_attempts == 1:
+                raise httpx.ConnectTimeout("first connect stalled", request=request)
+        return httpx.Response(200, content=json.dumps({"posts": [post]}).encode())
+
+    _mock_transport_client(monkeypatch, bluesky, handler)
+    adapter = bluesky.BlueskySearchAdapter()
+    rows = adapter.fetch()
+    assert first_query_attempts == 2
+    assert adapter.partial_failure is False
+    assert len(rows) == 1

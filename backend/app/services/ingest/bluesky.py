@@ -145,7 +145,11 @@ class BlueskySearchAdapter(Adapter):
         since = cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
         rows: dict[str, dict[str, Any]] = {}
         failures = 0
-        with httpx.Client(timeout=15.0, follow_redirects=False, headers={"User-Agent": USER_AGENT}) as client:
+        with httpx.Client(
+            timeout=httpx.Timeout(20.0, connect=10.0),
+            follow_redirects=False,
+            headers={"User-Agent": USER_AGENT},
+        ) as client:
             for query in QUERIES:
                 try:
                     body, _, _ = get_capped(client, self.search_url, params={
